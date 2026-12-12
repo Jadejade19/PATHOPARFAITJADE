@@ -1,0 +1,531 @@
+"use strict";
+// ============================================================================
+//  APPLI PATHOLOGIES : une seule appli qui relie pathologies, tests, structures
+//  anatomiques, terrains, cas cliniques, QCM et sources.
+//  Le contenu vient TEL QUEL des applis existantes (MSPDATA, ORTHO, QDATA,
+//  MSPFP) ; window.LIENS (data/liens.js, généré par gen/gen.py) ajoute les
+//  liens croisés, et window.ATLAS (data/atlas.js) l'inventaire par zone.
+//  Rien n'est inventé ici : cette couche ne fait que relier et afficher.
+// ============================================================================
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = s => document.querySelector(s);
+const norm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe");
+const strip = h => String(h || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+const M = window.MSPDATA || { PATHOS: {}, TESTS: {}, SRC: {}, REMARQUES: [], CELLS: [], PATHO_TYPES: {} };
+const O = window.ORTHO || { pathos: [], chapitres: [], cas: [], qcm: [], techniques: [], remarques: [], src: {}, zones: [] };
+const Q = window.QDATA || { fiches: {}, questions: [], imgs: {}, sources: {} };
+const FP = window.MSPFP || { fiches: {}, cats: {} };
+const L = window.LIENS || { fiches: {}, tests: {}, structures: {}, terrains: {} };
+const A = window.ATLAS || null;
+
+// ---------- Progression (révisions, QCM) ----------
+const K_VUES = "appli-patho-vues", K_QCM = "appli-patho-qcm", K_SET = "appli-patho-reglages";
+const VUES = load(K_VUES, {}); const QR = load(K_QCM, {}); const SET = Object.assign({ tri: "alpha", groupe: "", zone: "", nz: "" }, load(K_SET, {}));
+function vu(id) { const v = VUES[id] = VUES[id] || { n: 0, last: 0 }; if (Date.now() - v.last > 30 * 60e3) v.n++; v.last = Date.now(); save(K_VUES, VUES); }
+const K_KID = "appli-patho-enfants"; const KID = load(K_KID, {});
+function qcmRes(id, ok, fid) { if (ok && fid) { KID[fid] = (KID[fid] || 0) + 1; save(K_KID, KID); } QR[id] = { r: ok ? 1 : 0, t: Date.now(), n: ((QR[id] || {}).n || 0) + 1 }; save(K_QCM, QR);
+  // progression partagée avec l'appli d'anat (XP, croquettes, enfants)
+  const S = load("kine_shared_progress", {}) || {}; const m = S.patho = S.patho || { bonnes: 0, total: 0, parJour: {} };
+  const d = todayKey(), j = m.parJour[d] = m.parJour[d] || { bonnes: 0, total: 0 }; m.total++; j.total++; if (ok) { m.bonnes++; j.bonnes++; } m.maj = Date.now(); save("kine_shared_progress", S); }
+
+// ---------- Groupes et zones ----------
+const GROUPES = { otr: "🦴 OTR (ortho, trauma, rhumato)", sport: "🏃 Sport", geria: "👵 Gériatrie", pedia: "👶 Pédiatrie", methode: "🧭 Méthode et examen" };
+const ZONES = { cerv: "Rachis cervical", thor: "Rachis thoracique", lomb: "Rachis lombaire", si: "Bassin et sacro-iliaque", hanche: "Hanche", genou: "Genou", cheville: "Cheville et pied", epaule: "Épaule", coude: "Coude", main: "Poignet et main", tete: "Tête (céphalées, ATM)", jambe: "Cuisse et jambe", general: "Général / plusieurs zones" };
+const ZRX = [["cerv", /cervic|whiplash|nevralgie d'arnold|defile|torticolis|parsonage/], ["thor", /thorac|dorsal|scheuermann|scoliose|thorax/], ["lomb", /lomb|radicul.*lomb|sciati|crural|hernie discale lomb|canal lombaire|queue de cheval|spondylo|facettaire|baastrup|forestier|derangement|tassement|vertebr/],
+  ["si", /sacro|bassin|pubi|symphyse|iliaque|coccy/], ["hanche", /hanche|cox|pth|femoro-acetab|col du femur|extremite superieure du femur|piriforme|fessier|glute|trochant|ddh|lch/], ["genou", /genou|lca|lcp|menisq|rotul|patell|femoro-patell|sfp|gonarthr|ptg|plateau tibial|collateraux|osteotomie|bandelette|sbit/],
+  ["cheville", /chevill|pied|achill|plantaire|talalgie|haglund|syndesmose|calcan|pied bot/], ["epaule", /epaule|coiffe|acromio|capsulite|omarthr|humerus|cools|luxation glen|instabilite d'epaule|ptei/], ["coude", /coude|epicondyl|biceps distal/],
+  ["main", /poignet|main|pouce|canal carpien/], ["tete", /cephal|migraine|tete|atm/], ["jambe", /ischio|adducteur|mollet|dechirure|mtss|tibial|loges|cuisse|jambe/]];
+const OZ = { cerv: "cerv", lomb: "lomb", hanche: "hanche", si: "si", tm: "general", gen: "general" };
+const FICHES = Object.values(L.fiches).filter(f => f.app === "msp" || f.app === "ortho");
+for (const f of FICHES) {
+  f.groupes = f.app === "ortho" ? ["otr"] : [...new Set([f.cell, ...(f.types || []).filter(t => GROUPES[t])])];
+  if (f.app === "ortho") f.zones = [OZ[f.zone] || "general"];
+  else { const t = norm(f.titre); f.zones = ZRX.filter(([, rx]) => rx.test(t)).map(([z]) => z); if (!f.zones.length) f.zones = ["general"]; }
+  if (A) { const a = (A.pathologies || []).filter(p => (p.fiches || []).includes(f.id)); if (a.length) f.atlas = a.map(p => p.id); }
+  f.nCasTotal = (f.nCas || 0) + Object.values(L.fiches).filter(c => c.app === "ortho-cas" && false).length;
+}
+const FBYID = Object.fromEntries(Object.values(L.fiches).map(f => [f.id, f]));
+const TESTS = L.tests, STR = L.structures, TERR = L.terrains;
+const STRBYNAME = Object.fromEntries(Object.values(STR).map(x => [x.nom, x]));
+const fTitle = id => (FBYID[id] || {}).titre || id;
+const fHref = id => "#/f/" + encodeURIComponent(id);
+const fLink = id => `<a href="${fHref(id)}">${esc(fTitle(id))}</a>`;
+const ICO = { msp: "📗", ortho: "📘", "ortho-chap": "📑", "ortho-cas": "🧑‍⚕️", fullphysio: "✨" };
+
+// ---------- Index inverse : pour chaque fiche, ses tests / structures / terrains ----------
+const BYF = {};
+const bf = id => BYF[id] = BYF[id] || { tests: new Set(), str: new Set(), terr: new Set() };
+for (const [k, t] of Object.entries(TESTS)) t.fiches.forEach(f => bf(f).tests.add(k));
+for (const [k, s] of Object.entries(STR)) s.fiches.forEach(f => bf(f).str.add(k));
+for (const [k, t] of Object.entries(TERR)) t.fiches.forEach(f => bf(f).terr.add(k));
+// fiches Fullphysio et chapitres ortho rattachés à une fiche pathologie
+const FP_OF = id => id.startsWith("msp:") && FP.fiches[id.slice(4)] ? "fp:" + id.slice(4) : null;
+
+
+// ---------- Les enfants des pathologies (repris de l'appli d'anat : même dessin, mêmes 6 âges) ----------
+// Chaque pathologie a son enfant. Il grandit avec les bonnes réponses aux QCM de SA pathologie :
+// ici, et dans les applis MSP / ortho du même site (progression partagée).
+const ART = window.ANIMALS_ART, PFED = [0, 2, 5, 9, 14, 20];
+const ZFAM = { cerv: "cou", thor: "dos", lomb: "dos", si: "hanche", hanche: "hanche", genou: "genou", cheville: "pied", epaule: "epaule", coude: "epaule", main: "epaule", tete: "cou", jambe: "muscle", general: "os" };
+const METHODE = f => (f.types || []).includes("methode") && !(f.types || []).some(t => t === "sport" || t === "otr" || t === "geria") || /^(msp:(techniques|anam-papalia|gb_examen|gb_anam|gb_bilans|gb_echelles|or_examen|sx_exos|sp_methode|tv2_sport_renfo|c2_physio|sp_tm)|ortho:tm-p-dysfonction)$/.test(f.id);
+if (ART && window.KIDS_NEW) KIDS_NEW(FICHES.filter(f => !METHODE(f) && !ART.PATHO_BY[f.id]).map(f => ({ key: f.id, titre: f.titre, fam: (f.groupes || []).includes("pedia") ? "bebe" : ZFAM[f.zones[0]] || "os", old: (f.groupes || []).includes("geria") })));
+const kidOf = fid => ART && ART.PATHO_BY ? ART.PATHO_BY[fid] : null;
+function kidOk(fid) {
+  let n = KID[fid] || 0; const [app, pid] = fid.split(":");
+  if (app === "msp") { const Mp = load("revanat-msp-v1", {}) || {}, pre = "msp:" + pid + ":"; for (const k in Mp) if (k.startsWith(pre) && Mp[k] && Mp[k].ok) n += Mp[k].ok; }
+  if (app === "ortho") { const Pp = load("revanat-ortho-v1", {}) || {}; O.qcm.filter(q => q.patho === pid).forEach(q => { const r = Pp["q:" + q.id]; if (r && r.ok) n += r.ok; }); }
+  return n;
+}
+const kidStage = fid => { const n = kidOk(fid); let s = 0; PFED.forEach((t, i) => { if (n >= t) s = i; }); return s; };
+function kidScene(fid, small) {
+  const k = kidOf(fid); if (!k) return "";
+  const st = kidStage(fid), n = kidOk(fid), next = PFED[st + 1];
+  const svg = ART.renderSvg(k, "x", { stg: st });
+  if (small) return `<span class="kmini">${svg}</span>`;
+  return `<section class="card"><div class="pscene">${ART.PATHO_DECOR(k.patho.decor)}<div class="pkid">${svg}</div></div>
+    <p><b>${esc(k.name)}</b> ${k.patho.ico || ""} · ${esc((ART.HSTAGES || [])[st] || "")} ${k.patho.nouveau ? `<span class="tag">nouvel enfant</span>` : ""}<br><span class="small">${next !== undefined ? `Encore ${next - n} bonne${next - n > 1 ? "s" : ""} réponse${next - n > 1 ? "s" : ""} aux QCM de cette pathologie pour grandir.` : "Il a fini de grandir : bravo !"} (${n} bonnes réponses en tout)</span></p></section>`;
+}
+function viewKids() {
+  const L2 = FICHES.filter(f => kidOf(f.id)).map(f => ({ f, st: kidStage(f.id), n: kidOk(f.id) })).sort((a, b) => b.n - a.n || a.f.titre.localeCompare(b.f.titre, "fr"));
+  return `${back("#/", "Accueil")}<section class="card"><h2>👶 Les enfants des pathologies (${L2.length})</h2><p class="small">Un enfant par pathologie. Il grandit en 6 âges avec tes bonnes réponses aux QCM de sa pathologie (${PFED.slice(1).join(", ")} bonnes réponses).</p></section>
+    <section class="card"><div class="kgal">${L2.map(({ f, st, n }) => `<a href="${fHref(f.id)}">${kidScene(f.id, true)}<span><b>${esc(kidOf(f.id).name)}</b> · ${esc((ART.HSTAGES || [])[st] || "")}<br><span class="small">${esc(f.titre)}</span></span></a>`).join("")}</div></section>`;
+}
+
+// ---------- Liens automatiques dans le texte ----------
+// Chaque mention d'un test, d'une structure ou d'un terrain devient un lien (une fois par section).
+const accRx = p => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/a/g, "[aàâä]").replace(/e/g, "[eéèêë]").replace(/i/g, "[iîï]").replace(/o/g, "[oôö]").replace(/u/g, "[uùûü]").replace(/c/g, "[cç]").replace(/oe/g, "(?:oe|œ)").replace(/'/g, "['’]");
+const LINKERS = [];
+function buildLinkers() {
+  const add = (pats, href, cls, title) => pats.filter(p => p.length >= 4 || /^(lca|lcp|lli|lle|tfl)$/.test(p)).forEach(p => LINKERS.push({ p, href, cls, title }));
+  for (const [k, t] of Object.entries(TESTS)) add(t.pats || [], "#/t/" + k, "lk-t", t.nom);
+  for (const [k, s] of Object.entries(STR)) if (s.fiches.length) add([norm(s.nom)].concat(s.pats || []), "#/s/" + k, "lk-s", s.nom);
+  for (const [k, t] of Object.entries(TERR)) add(t.pats.map(x => x.trim()), "#/terrain/" + k, "lk-r", t.nom);
+  LINKERS.sort((a, b) => b.p.length - a.p.length);
+}
+let BIGRX = null;
+function linkify(html, ids) {
+  if (!LINKERS.length) buildLinkers();
+  if (!BIGRX) BIGRX = new RegExp("(?<![\\p{L}\\d])(" + LINKERS.map(l => accRx(l.p)).join("|") + ")(?![\\p{L}\\d])", "giu");
+  const done = new Set();
+  // on ne touche qu'au texte hors balises et hors liens existants
+  let inA = 0;
+  return String(html).split(/(<[^>]+>)/).map(part => {
+    if (part.startsWith("<")) { if (/^<a\b/i.test(part)) inA++; else if (/^<\/a>/i.test(part)) inA = Math.max(0, inA - 1); return part; }
+    if (inA) return part;
+    return part.replace(BIGRX, m => {
+      const n = norm(m), l = LINKERS.find(x => x.p === n); if (!l || done.has(l.href)) return m;
+      done.add(l.href); if (ids) ids.add(l.href);
+      return `<a class="lk ${l.cls}" href="${l.href}" title="${esc(l.title)}">${m}</a>`;
+    });
+  }).join("");
+}
+
+// ---------- Images ----------
+const PACKS = {};
+function loadScript(p) { return PACKS[p] || (PACKS[p] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = p; s.onload = res; s.onerror = () => { delete PACKS[p]; rej(new Error(p)); }; document.head.appendChild(s); })); }
+const deckName = { cools: "Cours Papalia (épaule)", kobus: "Pack Kobus", kalt: "Cours Kaltenborn", genou: "Cas cliniques genou", tourne: "Tourné 2019", forestier: "Forestier 2015", hanmk: "Cours Papalia (hanche MK1)", sijmk: "Cours Papalia (SIJ MK1)" };
+const capOf = k => { const [d, p] = k.split("-"); return `${deckName[d] || d}, p. ${p}`; };
+const mimg = (k, cap) => `<figure class="mfig"><img class="mimg" data-mi="${esc(k)}" alt="${esc(cap || k)}"><figcaption>${esc(cap || "")}</figcaption></figure>`;
+const aimg = (k, cap) => `<figure class="mfig"><img class="aimg" data-ai="${esc(k)}" alt="${esc(cap || k)}"><figcaption>${esc(cap || "")}</figcaption></figure>`;
+function hydrate() {
+  const els = [...document.querySelectorAll("img.mimg[data-mi]:not([src])")].filter(e => !e.closest("details:not([open])"));
+  [...new Set(els.map(e => e.dataset.mi.split("-")[0]))].forEach(d => loadScript("msp-img-" + d + ".js").then(() => els.filter(e => e.dataset.mi.startsWith(d + "-")).forEach(e => { const s = (window.MSPIMG || {})[e.dataset.mi]; if (s) e.src = s; })).catch(() => {}));
+  const ae = [...document.querySelectorAll("img.aimg[data-ai]:not([src])")].filter(e => !e.closest("details:not([open])"));
+  [...new Set(ae.map(e => Q.imgs[e.dataset.ai]).filter(Boolean))].forEach(f => loadScript(f + ".js").then(() => ae.filter(e => Q.imgs[e.dataset.ai] === f).forEach(e => { const s = (window.IMGP || {})[e.dataset.ai]; if (s) e.src = s; })).catch(() => {}));
+  if (window.pkHydrate) pkHydrate();
+}
+document.addEventListener("toggle", e => { if (e.target.open) hydrate(); }, true);
+document.addEventListener("click", e => { const i = e.target.closest("img.mimg,img.aimg"); if (!i || !i.src) return; modal(`<img src="${i.src}" style="width:100%;border-radius:12px"><div class="actions center"><button data-act="closeM">Fermer</button></div>`); });
+
+// ---------- Sources ----------
+const srcTxtM = k => { const s = M.SRC[k]; if (!s) return ""; const ds = (L.srcDocs || {})[k] || [];
+  return `<li><b>${esc(s.t)}</b>${s.k ? ` <span class="tag">${esc(s.k)}</span>` : ""}${s.f ? `<br><span class="small">📁 ${esc(s.f)}</span>` : ""}${ds.map(id => { const d = L.docs[id]; return `<br><a class="msrcdoc" href="#/mdoc/${id}">${d.type === "pdf" ? "📄" : "📝"} Ouvrir « ${esc(d.t)} »${d.type === "pdf" ? ` (${d.n} p.)` : ""}</a>`; }).join("")}</li>`; };
+// un document de la bibliothèque MSP (rangé dans cours/pack-XX.bin, lu par cours-pack.js)
+function viewMDoc(id, page) {
+  const d = (L.docs || {})[id]; if (!d) return `<div class="card">Document introuvable.</div>`;
+  const head = `${back("javascript:history.back()", "Retour")}<section class="card"><h2>${esc(d.t)}</h2><p class="small">📁 Bibliothèque MSP › ${esc(d.f.split("/").join(" › "))}</p></section>`;
+  if (d.type === "pdf") { if (page) setTimeout(() => document.getElementById("pg" + page)?.scrollIntoView(), 120);
+    return head + `<section class="card mdoc">${Array.from({ length: d.n }, (_, i) => `<figure class="mfig" id="pg${i + 1}"><img loading="lazy" src="cours/${id}/p${String(i + 1).padStart(3, "0")}.webp" alt="Page ${i + 1}"><figcaption>Page ${i + 1} / ${d.n}</figcaption></figure>`).join("")}</section>`; }
+  const H = (window.MSPDOCHTML || {})[id];
+  if (H === undefined) { if (window.pkLoad) pkLoad("cours/" + id + "/doc").then(render).catch(() => { (window.MSPDOCHTML = window.MSPDOCHTML || {})[id] = "<p class='warn'>Document introuvable : le dossier cours/ (pack-XX.bin) n'est pas à côté de l'appli.</p>"; render(); }); return head + `<div class="card">Chargement du document…</div>`; }
+  return head + `<section class="card mdoc mtxt">${linkify(H)}</section>`;
+}
+const srcTxtO = k => { const s = O.src[k]; return s ? `<li><b>${esc(s.t)}</b>${s.doc ? ` · <a href="#/doc/${s.doc}/${s.p || 1}">ouvrir le cours</a>` : ""}</li>` : ""; };
+const srcList = (ks, app) => { ks = [...new Set([].concat(ks || []))]; const f = app === "ortho" ? srcTxtO : srcTxtM; const L2 = ks.map(f).filter(Boolean); return L2.length ? `<details class="msrc"><summary>📚 Sources (${L2.length})</summary><ul>${L2.join("")}</ul></details>` : ""; };
+// les liens « diapo » des fiches ortho pointent vers #/ortho/doc/… : on les redirige
+const fixOrtho = h => String(h || "").replace(/#\/ortho\/doc\//g, "#/doc/");
+
+// ---------- Remarques (contradictions) ----------
+const REM = [...(M.REMARQUES || []).map(r => ({ ...r, app: "msp" })), ...(O.remarques || []).map(r => ({ ...r, app: "ortho" }))];
+function remarquesOf(fid) {
+  const f = FBYID[fid]; if (!f) return [];
+  let srcs = new Set();
+  if (f.app === "msp") { const p = M.PATHOS[f.ref]; p.pro.forEach(c => (c.src || []).forEach(s => srcs.add(s))); p.qcm.forEach(q => q.src && srcs.add(q.src)); }
+  else if (f.app === "ortho") { const p = O.pathos.find(x => x.id === f.ref); (p.src || []).forEach(s => srcs.add(s)); }
+  const t = norm(f.court || f.titre).split(/\W+/).filter(w => w.length > 5).slice(0, 4);
+  return REM.filter(r => (r.app === f.app || r.app === (f.app === "msp" ? "msp" : "ortho")) && (srcs.has(r.s) || t.some(w => norm(r.t + " " + r.txt).includes(w))));
+}
+const remHtml = L2 => L2.length ? `<details class="card fold"><summary>⚠️ Remarques : contradictions et erreurs repérées (${L2.length})</summary>${L2.map(r => `<div class="rem"><b>${esc(r.t)}</b> <span class="tag">${esc(r.g || "")}</span><p>${esc(r.txt)}</p></div>`).join("")}</details>` : "";
+
+// ---------- QCM ----------
+let QZ = null; // { title, items:[{id,q,a,d,expl,src}], i, ok, back }
+function startQuiz(title, items, back) { if (!items.length) return toast("Pas de QCM ici pour l'instant."); QZ = { title, items: shuffle(items).slice(0, 20), i: 0, ok: 0, back }; location.hash = "#/qcm"; render(); }
+function viewQuiz() {
+  if (!QZ) return `<div class="card">Aucun QCM en cours. <a href="#/">Accueil</a></div>`;
+  if (QZ.i >= QZ.items.length) return `<section class="card"><h2>${esc(QZ.title)}</h2><p class="big">${QZ.ok} / ${QZ.items.length}</p><div class="actions"><a class="btn" href="${QZ.back}">Retour</a><button data-act="qagain">Recommencer</button></div></section>`;
+  const it = QZ.items[QZ.i]; if (!it._opts) it._opts = shuffle([...it.a.map(x => [x, 1]), ...it.d.map(x => [x, 0])]);
+  return `<section class="card"><p class="small">${esc(QZ.title)} · question ${QZ.i + 1} / ${QZ.items.length}</p><h3>${it.q}</h3><div class="qopts">${it._opts.map(([t], j) => `<button class="qopt" data-act="qans" data-j="${j}">${t}</button>`).join("")}</div><div id="qfb"></div></section>`;
+}
+function answer(j) {
+  const it = QZ.items[QZ.i]; if (it._done) return; it._done = 1; const ok = !!it._opts[j][1]; if (ok) QZ.ok++; qcmRes(it.id, ok, it.fid);
+  document.querySelectorAll(".qopt").forEach((b, k) => { b.disabled = true; if (it._opts[k][1]) b.classList.add("ok"); else if (k === +j) b.classList.add("ko"); });
+  $("#qfb").innerHTML = `<p class="${ok ? "okt" : "kot"}">${ok ? "✔ Juste" : "✘ Faux"}</p>${it.expl ? `<p>${it.expl}</p>` : ""}${it.srcTxt ? `<p class="small">📚 ${esc(it.srcTxt)}</p>` : ""}${it.from ? `<p class="small">Tiré de : ${it.from}</p>` : ""}<div class="actions"><button data-act="qnext">Suivante ›</button></div>`;
+}
+function qcmOfFiche(fid) {
+  const f = FBYID[fid]; if (!f) return [];
+  if (f.app === "msp") { const p = M.PATHOS[f.ref]; return p.qcm.map(q => ({ id: `msp:${q._p || p.id}:${q._q || q.id}`, q: esc(q.q), a: q.a.map(esc), d: q.d.map(esc), expl: q.expl ? esc(q.expl) : "", srcTxt: (M.SRC[q.src] || {}).t, from: fLink(fid), fid })); }
+  if (f.app === "ortho") return O.qcm.filter(q => q.patho === f.ref || (q.chap && (O.pathos.find(p => p.id === f.ref) || {}).chap === q.chap)).map(q => ({ id: "ortho:" + q.id, q: esc(q.q), a: q.a.map(esc), d: q.d.map(esc), expl: esc(q.expl || ""), srcTxt: (O.src[q.src] || {}).t, from: fLink(fid), fid }));
+  return [];
+}
+function qcmOfTest(k) {
+  const T = TESTS[k], v = T.variantes.find(x => x.app === "msp"); const out = [];
+  const pool = Object.values(M.TESTS);
+  if (v) { const t = M.TESTS[v.ref]; const pick = fld => shuffle(pool.map(o => o[fld]).filter(x => x && x !== t[fld] && x !== "—")).slice(0, 3);
+    if (t.deroul) out.push({ id: "t:" + k + ":deroul", q: `Comment réalise-t-on : <b>${esc(t.nom)}</b> ?`, a: [esc(t.deroul)], d: (t.faux && t.faux.length ? t.faux : pick("deroul")).map(esc), srcTxt: (M.SRC[[].concat(t.src)[0]] || {}).t });
+    if (t.positif && t.positif !== "—") out.push({ id: "t:" + k + ":pos", q: `<b>${esc(t.nom)}</b> : quand est-il positif ?`, a: [esc(t.positif)], d: pick("positif").map(esc) });
+    if (t.diag) out.push({ id: "t:" + k + ":diag", q: `Que recherche-t-on avec <b>${esc(t.nom)}</b> ?`, a: [esc(t.diag)], d: pick("diag").map(esc) });
+    if (t.but) out.push({ id: "t:" + k + ":nom", q: `Quel test a pour but : « ${esc(t.but)} » ?`, a: [esc(t.nom)], d: pick("nom").map(esc) }); }
+  // QCM existants qui parlent de ce test
+  const rx = new RegExp("(" + (T.pats || []).map(accRx).join("|") + ")", "i");
+  for (const p of Object.values(M.PATHOS)) if (L.fiches["msp:" + p.id]) p.qcm.forEach(q => { if ((T.pats || []).length && rx.test(norm(q.q + " " + q.a.join(" ")))) out.push({ id: `msp:${q._p || p.id}:${q._q || q.id}`, q: esc(q.q), a: q.a.map(esc), d: q.d.map(esc), expl: esc(q.expl || ""), from: fLink("msp:" + p.id) }); });
+  for (const q of O.qcm) if ((T.pats || []).length && rx.test(norm(q.q + " " + q.a.join(" ")))) out.push({ id: "ortho:" + q.id, q: esc(q.q), a: q.a.map(esc), d: q.d.map(esc), expl: esc(q.expl || "") });
+  return out;
+}
+function qcmOfStructure(k) {
+  const S = STR[k]; const qs = (Q.questions || []).filter(q => q.s === S.nom);
+  return qs.map(q => ({ id: "anat:" + q.id, q: esc(q.q), a: [esc(q.a)], d: (q.d || []).slice(0, 3).map(esc), srcTxt: (Q.sources[(q.src || [])[0]] || "") + (q.src ? " p. " + q.src[1] : "") }));
+}
+
+// ---------- Vues ----------
+const back = (h, l) => `<a class="mback" href="${h}">‹ ${esc(l)}</a>`;
+const chips = (L2, cls = "") => L2.map(x => `<span class="tag ${cls}">${esc(x)}</span>`).join(" ");
+function sortFiches(L2) {
+  const k = SET.tri, by = {
+    alpha: (a, b) => a.titre.localeCompare(b.titre, "fr"), taille: (a, b) => b.taille - a.taille, vues: (a, b) => ((VUES[b.id] || {}).n || 0) - ((VUES[a.id] || {}).n || 0),
+    cas: (a, b) => (b.nCas || 0) - (a.nCas || 0), qcm: (a, b) => (b.nQcm || 0) - (a.nQcm || 0), tests: (a, b) => (bf(b.id).tests.size) - (bf(a.id).tests.size), enfant: (a, b) => kidOk(b.id) - kidOk(a.id) };
+  return L2.slice().sort(by[k] || by.alpha);
+}
+function rowF(f) {
+  const v = (VUES[f.id] || {}).n || 0, B = bf(f.id), kd = kidOf(f.id);
+  return `<a class="mrow" href="${fHref(f.id)}">${ICO[f.app] || ""} ${esc(f.titre)} <span class="small">· ${f.zones.map(z => ZONES[z] || z).join(", ")} · ${B.tests.size} tests${f.nCas ? " · " + f.nCas + " cas" : ""}${v ? " · vu " + v + "×" : ""}${kd ? " · " + kd.patho.ico + " " + esc(kd.name) : ""}</span><span class="go">›</span></a>`;
+}
+function viewHome() {
+  const fl = FICHES.filter(f => (!SET.groupe || f.groupes.includes(SET.groupe)) && (!SET.zone || f.zones.includes(SET.zone)) && (!SET.nz || (SET.nz === "3" ? f.zones.length >= 3 : f.zones.length === +SET.nz)));
+  const sel = (id, opts, cur) => `<select data-set="${id}">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const grouped = (key, label) => { const G = {}; sortFiches(fl).forEach(f => (f[key] || []).forEach(g => (G[g] = G[g] || []).push(f))); return Object.entries(G).sort().map(([g, L2]) => `<details class="sub"><summary>${esc(label(g))} <span class="small">(${L2.length})</span></summary>${L2.map(rowF).join("")}</details>`).join(""); };
+  const tl = Object.values(TESTS).filter(t => !t.id.startsWith("tech-"));
+  const nRev = Object.values(VUES).reduce((s, v) => s + v.n, 0);
+  return `<section class="card"><h2>🩺 Pathologies : tout relié</h2><p class="small">${FICHES.length} fiches de pathologies (MSP + ortho), ${tl.length} tests, ${Object.values(STR).filter(s => s.fiches.length).length} structures reliées, ${Object.keys(TERR).length} terrains, ${REM.length} remarques. Neurologie et respiratoire exclues. Tu as ouvert des fiches ${nRev} fois.</p>
+    <input id="q" class="search" placeholder="🔎 Chercher une pathologie, un test, une structure, un symptôme…" value=""></section><div id="qres"></div>
+  ${A && window.ATLASV ? ATLASV.homeBlock() : ""}
+  <details class="card fold"><summary>🗂️ Pathologies (${fl.length})</summary>
+    <div class="filters">Trier : ${sel("tri", [["alpha", "A → Z"], ["taille", "Quantité d'informations"], ["vues", "Les plus revues"], ["cas", "Nombre de cas cliniques"], ["qcm", "Nombre de QCM"], ["tests", "Nombre de tests"], ["enfant", "Enfants les plus grands"]], SET.tri)}
+    Groupe : ${sel("groupe", [["", "Tous"], ...Object.entries(GROUPES)], SET.groupe)} Zone : ${sel("zone", [["", "Toutes"], ...Object.entries(ZONES)], SET.zone)} Nombre de zones : ${sel("nz", [["", "Peu importe"], ["1", "1 seule zone"], ["2", "Exactement 2"], ["3", "3 ou plus"]], SET.nz)}</div>
+    <details class="sub"><summary>Liste (${fl.length})</summary>${sortFiches(fl).map(rowF).join("")}</details>
+    <details class="sub"><summary>Par groupe</summary>${grouped("groupes", g => GROUPES[g] || g)}</details>
+    <details class="sub"><summary>Par zone du corps</summary>${grouped("zones", z => ZONES[z] || z)}</details>
+  </details>
+  <details class="card fold"><summary>🧪 Tests et bilans (${tl.length})</summary>${testGroups(tl)}</details>
+  <details class="card fold"><summary>🛠️ Techniques de traitement (${Object.values(TESTS).length - tl.length})</summary>${Object.values(TESTS).filter(t => t.id.startsWith("tech-")).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/t/${t.id}">${esc(t.nom)}<span class="go">›</span></a>`).join("")}</details>
+  <details class="card fold"><summary>🦴 Structures anatomiques reliées (${Object.values(STR).filter(s => s.fiches.length || s.tests.length).length})</summary>${strGroups()}</details>
+  <details class="card fold"><summary>🌱 Terrains et notions transversales (${Object.keys(TERR).length})</summary>${Object.values(TERR).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/terrain/${t.id}">${esc(t.nom)} <span class="small">· ${t.fiches.length} fiches</span><span class="go">›</span></a>`).join("")}</details>
+  <details class="card fold"><summary>🧑‍⚕️ Cas cliniques</summary>${casList()}</details>
+  <details class="card fold"><summary>👶 Les enfants des pathologies</summary><a class="mrow" href="#/enfants">Voir tous les enfants et leur âge<span class="go">›</span></a></details>
+  <details class="card fold"><summary>⚠️ Remarques et contradictions (${REM.length})</summary><a class="mrow" href="#/remarques">Toutes les remarques<span class="go">›</span></a></details>
+  <details class="card fold"><summary>✅ QCM</summary><div class="actions"><button data-act="qmix">20 QCM au hasard (toutes fiches)</button><button data-act="qfail">Mes erreurs</button></div></details>`;
+}
+function testGroups(tl) {
+  const G = {}; tl.forEach(t => { const c = (t.variantes[0] || {}).cat || "Autres"; (G[c] = G[c] || []).push(t); });
+  return Object.entries(G).sort().map(([c, L2]) => `<details class="sub"><summary>${esc(c)} <span class="small">(${L2.length})</span></summary>${L2.sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/t/${t.id}">${(t.variantes.some(v => v.app === "msp" && window.KINE_MSP && KINE_MSP(v.ref))) ? "🎨 " : ""}${esc(t.nom)} <span class="small">· ${t.fiches.length} fiches</span><span class="go">›</span></a>`).join("")}</details>`).join("");
+}
+const CATN = { os: "Os", muscle: "Muscles", ligament: "Ligaments", nerf: "Nerfs", artic: "Articulations", palpa: "Palpation", autre: "Autres" };
+function strGroups() {
+  const G = {}; Object.values(STR).filter(s => s.fiches.length || s.tests.length).forEach(s => (G[s.cat] = G[s.cat] || []).push(s));
+  return Object.entries(G).map(([c, L2]) => `<details class="sub"><summary>${esc(CATN[c] || c)} <span class="small">(${L2.length})</span></summary>${L2.sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(s => `<a class="mrow" href="#/s/${s.id}">${esc(s.nom)} <span class="small">· ${s.fiches.length} fiches · ${s.tests.length} tests</span><span class="go">›</span></a>`).join("")}</details>`).join("");
+}
+function casList() {
+  const out = [];
+  for (const f of FICHES) if (f.app === "msp") M.PATHOS[f.ref].cas.forEach(c => out.push(`<a class="mrow" href="#/cas/${f.ref}/${c.id}">${c.origine === "invente" ? "🧪 " : ""}${esc(c.titre)} <span class="small">· ${esc(f.titre)}</span><span class="go">›</span></a>`));
+  O.cas.forEach(c => out.push(`<a class="mrow" href="#/f/${encodeURIComponent("orthocas:" + c.id)}">${esc(c.titre)} <span class="small">· ortho ${esc(c.zone)}</span><span class="go">›</span></a>`));
+  return `<details class="sub"><summary>Tous (${out.length})</summary>${out.join("")}</details>`;
+}
+
+function relatedFiches(fid) {
+  const B = bf(fid), sc = {};
+  for (const f of FICHES) { if (f.id === fid) continue; const b = bf(f.id); let s = 0; b.tests.forEach(t => B.tests.has(t) && (s += 2)); b.str.forEach(t => B.str.has(t) && (s += 1)); if (s >= 4) sc[f.id] = s; }
+  return Object.entries(sc).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([id]) => id);
+}
+function linksPanel(fid) {
+  const B = bf(fid); const rel = relatedFiches(fid);
+  const tl = [...B.tests].map(k => TESTS[k]).filter(Boolean).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const sl = [...B.str].map(k => STR[k]).filter(Boolean);
+  const rl = [...B.terr].map(k => TERR[k]).filter(Boolean);
+  return `<details class="card fold"><summary>🔗 Tout ce qui est relié</summary>
+   ${tl.length ? `<h4>🧪 Tests cités (${tl.length})</h4><div class="chips">${tl.map(t => `<a class="chip" href="#/t/${t.id}">${esc(t.nom)}</a>`).join("")}</div>` : ""}
+   ${sl.length ? `<h4>🦴 Structures (${sl.length})</h4><div class="chips">${sl.map(s => `<a class="chip" href="#/s/${s.id}">${esc(s.nom)}</a>`).join("")}</div>` : ""}
+   ${rl.length ? `<h4>🌱 Terrains (${rl.length})</h4><div class="chips">${rl.map(t => `<a class="chip" href="#/terrain/${t.id}">${esc(t.nom)}</a>`).join("")}</div>` : ""}
+   ${rel.length ? `<h4>🧩 Fiches proches (mêmes tests et structures)</h4>${rel.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[(FBYID[id] || {}).app] || ""} ${esc(fTitle(id))}<span class="go">›</span></a>`).join("")}` : ""}
+  </details>`;
+}
+
+function viewFiche(fid) {
+  const f = FBYID[fid]; if (!f) return `<div class="card">Fiche inconnue. <a href="#/">Accueil</a></div>`;
+  vu(fid);
+  let head = `${back("#/", "Accueil")}<section class="card"><h2>${ICO[f.app] || ""} ${esc(f.titre)}</h2><p>${chips((f.groupes || []).map(g => GROUPES[g] || g))} ${chips((f.zones || []).map(z => ZONES[z] || z), "z")}</p>${f.court ? `<p class="small">${esc(f.court)}</p>` : ""}<p class="small">Vue ${(VUES[fid] || {}).n || 0} fois · source : ${f.app === "msp" ? "appli Révisions MSP" : f.app.startsWith("ortho") ? "appli Kiné ortho" : "Fullphysio"}</p>
+   <div class="actions">${qcmOfFiche(fid).length ? `<button data-act="qfiche" data-id="${esc(fid)}">✅ QCM de la fiche (${qcmOfFiche(fid).length})</button>` : ""}${FP_OF(fid) ? `<a class="btn" href="${fHref(FP_OF(fid))}">✨ Le + de Fullphysio</a>` : ""}</div></section>`;
+  let body = kidScene(fid);
+  if (f.app === "msp") {
+    const p = M.PATHOS[f.ref];
+    if (p.statut) body += `<section class="card tip"><p class="small">${esc(p.statut)}</p></section>`;
+    body += `<section class="card"><h3>⚡ L'essentiel</h3><ul>${p.resume.map(r => `<li>${linkify(r)}</li>`).join("")}</ul></section>`;
+    body += p.pro.map(c => `<details class="card fold"><summary>${esc(c.titre)}</summary>${linkify(c.html || "")}${srcList(c.src)}</details>`).join("");
+    if (p.cas.length) body += `<details class="card fold"><summary>🧑‍⚕️ Cas cliniques (${p.cas.length})</summary>${p.cas.map(c => `<a class="mrow" href="#/cas/${p.id}/${c.id}">${c.origine === "invente" ? "🧪 " : ""}${esc(c.titre)}<span class="go">›</span></a>`).join("")}</details>`;
+  } else if (f.app === "ortho") {
+    const p = O.pathos.find(x => x.id === f.ref);
+    body += `<section class="card"><h3>⚡ L'essentiel</h3><ul>${(p.resume || []).map(r => `<li>${linkify(fixOrtho(r))}</li>`).join("")}</ul></section>`;
+    body += (p.sections || []).map(s => `<details class="card fold"><summary>${esc(s.titre)}</summary>${linkify(fixOrtho(s.html))}</details>`).join("") + `<section class="card">${srcList(p.src, "ortho")}</section>`;
+    const tech = O.techniques.filter(t => (t.pathos || []).includes(p.id));
+    if (tech.length) body += `<details class="card fold"><summary>🛠️ Techniques et tests de l'appli ortho (${tech.length})</summary>${tech.map(t => { const k = Object.keys(TESTS).find(k => TESTS[k].variantes.some(v => v.app === "ortho" && v.ref === t.id)); return `<a class="mrow" href="#/t/${k}">${esc(t.titre)} <span class="small">${esc(t.cat || "")}</span><span class="go">›</span></a>`; }).join("")}</details>`;
+  } else if (f.app === "ortho-chap") {
+    const c = O.chapitres.find(x => x.id === f.ref); body += `<section class="card">${linkify(fixOrtho(c.html))}${srcList(c.src, "ortho")}</section>`;
+  } else if (f.app === "ortho-cas") {
+    const c = O.cas.find(x => x.id === f.ref); body += `<section class="card">${linkify(fixOrtho(c.enonce || ""))}</section>` + (c.questions || []).map(q => `<details class="card fold"><summary>${esc(q.q)}</summary>${linkify(fixOrtho(q.r || ""))}</details>`).join("");
+  } else if (f.app === "fullphysio") {
+    const F = FP.fiches[f.ref];
+    body += `<section class="card"><p>${F.intro || ""}</p>${(F.modules || []).map(m => `<p class="small">📘 <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.t)}</a> (mis à jour le ${esc(m.maj || "")})</p>`).join("")}<p class="small">Contenu reformulé depuis Fullphysio, lu le ${esc(FP.maj || "")}. Ne remplace pas les fiches de cours.</p></section>`;
+    body += (F.blocs || []).map(b => `<details class="card fold"><summary>${esc(b.titre)}</summary>${linkify(b.html || "")}</details>`).join("");
+    for (const [k, v] of Object.entries(F)) if (!["modules", "intro", "blocs"].includes(k) && v && typeof v === "object") body += `<details class="card fold"><summary>${esc(k)}</summary><pre class="small">${esc(JSON.stringify(v, null, 1)).slice(0, 20000)}</pre></details>`;
+  }
+  return head + body + remHtml(remarquesOf(fid)) + linksPanel(fid);
+}
+
+// « Au cabinet » : repris à l'identique de l'appli MSP (vues, résultats, « Que conclus-tu ? »)
+const KQ = {};
+function cabinet(k) {
+  const S = window.KINE_MSP && KINE_MSP(k); if (!S) return "";
+  const st = KQ[k] || { sel: [], done: false }, fig = ([svg, cap]) => `<figure class="kfig">${svg}<figcaption>${esc(cap)}</figcaption></figure>`;
+  return `<section class="card kcab"><h3>🎨 Au cabinet : comment on le fait</h3><div class="kgrid">${S.views.map(fig).join("")}</div>
+    ${S.res && S.res.length ? `<h3>🔍 Ce que tu peux observer</h3><div class="kgrid">${S.res.map(([l, svg]) => fig([svg, "Résultat " + l])).join("")}</div>` : ""}
+    ${S.q ? `<h3>🤔 ${esc(S.q.t)}</h3><p class="small">Plusieurs réponses possibles : coche, puis vérifie.</p><div class="kq">${S.q.o.map((o, j) => { const on = st.sel.includes(j), ok = S.q.ok.includes(j); return `<button class="kopt ${on ? "on" : ""} ${st.done ? (ok ? "good" : on ? "bad" : "") : ""}" data-act="kSel" data-t="${k}" data-j="${j}">${st.done ? (ok ? "✅ " : on ? "❌ " : "") : on ? "☑️ " : "⬜ "}${esc(o)}</button>`; }).join("")}</div>
+      <div class="actions">${st.done ? `<button class="sm" data-act="kReset" data-t="${k}">Recommencer</button>` : `<button class="primary" data-act="kOk" data-t="${k}" ${st.sel.length ? "" : "disabled"}>Vérifier</button>`}</div>` : ""}
+    ${S.tip ? `<p class="ktip">💡 ${esc(S.tip)}</p>` : ""}<p class="small">Dessins faits d'après tes cours ; la fiche complète et ses sources sont juste en dessous.</p></section>`;
+}
+function viewTest(k) {
+  const T = TESTS[k]; if (!T) return `<div class="card">Test inconnu. <a href="#/">Accueil</a></div>`;
+  vu("t:" + k);
+  let h = `${back("#/", "Accueil")}<section class="card"><h2>🧪 ${esc(T.nom)}</h2><p class="small">${T.variantes.length > 1 ? `Ce test est décrit dans ${T.variantes.length} sources : elles sont toutes affichées ci-dessous (compare-les, une remarque signale les contradictions connues).` : ""}</p><div class="actions"><button data-act="qtest" data-id="${k}">✅ QCM sur ce test</button></div></section>`;
+  for (const v of T.variantes) {
+    if (v.app === "msp") {
+      const t = M.TESTS[v.ref]; const cab = window.KINE_MSP && KINE_MSP(v.ref);
+      if (cab) h += cabinet(v.ref);
+      const pics = [...(t.img || []).map(x => mimg(x, "📷 " + capOf(x))), ...(t.ctx || []).map(x => mimg(x, "📑 Contexte : " + capOf(x)))];
+      const dv = window.KINE_VIDEO_MSP && KINE_VIDEO_MSP(v.ref);
+      h += `<section class="card"><h3>📗 Fiche du test (appli MSP · ${esc(t.cat)})</h3>${pics.length ? `<div class="mslides">${pics.join("")}</div>` : ""}
+        <p><b>But</b> : ${linkify(esc(t.but))}</p><p><b>Déroulement</b> : ${linkify(esc(t.deroul))}</p><p><b>Cotation</b> : ${esc(t.cot)}</p><p><b>Positif / interprétation</b> : ${linkify(esc(t.positif))}</p><p><b>Ce qu'il évalue</b> : ${linkify(esc(t.diag))}</p>
+        ${t.se || t.sp ? `<p class="tip"><b>Sensibilité</b> : ${esc(t.se || "n.c.")} · <b>Spécificité</b> : ${esc(t.sp || "n.c.")}</p>` : ""}<p><b>Inclure / exclure</b> : ${esc(t.incl)}</p>
+        ${t.faux && t.faux.length ? `<details class="sub"><summary>❌ Erreurs fréquentes (à ne pas confondre)</summary><ul>${t.faux.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
+        <p>${dv ? `<a href="${dv}" target="_blank" rel="noopener">▶ Vidéo du test (Physiotutors)</a> · ` : ""}${t.video ? `<a href="${esc(t.video)}" target="_blank" rel="noopener">▶ Rechercher d'autres vidéos</a>` : ""}</p>${srcList(t.src)}</section>`;
+    } else if (v.app === "texte") {
+      // test cité dans tes fiches mais sans fiche de test dans les applis : fiche construite à partir des passages qui le décrivent
+      const by = {}; (T.extraits || []).forEach(e => (by[e.f] = by[e.f] || []).push(e));
+      h += `<section class="card"><h3>📝 Ce que disent tes supports (${(T.extraits || []).length} passages)</h3><p class="small">Ce test n'avait pas de fiche dans tes applis : cette fiche rassemble mot pour mot les passages de tes cours qui le citent, avec leur fiche d'origine (et donc leur source).</p>
+        ${Object.entries(by).map(([f, L2]) => `<h4>${ICO[(FBYID[f] || {}).app] || ""} <a href="${fHref(f)}">${esc(fTitle(f))}</a></h4><ul>${L2.map(e => `<li>${linkify(esc(e.x))} <span class="small">· ${esc(e.t)}</span></li>`).join("")}</ul>`).join("")}
+        <p><a href="${esc(T.video)}" target="_blank" rel="noopener">▶ Rechercher la vidéo (YouTube, Physiotutors…)</a> <span class="small">· lien de recherche : choisis une vidéo d'une source fiable.</span></p></section>`;
+    } else {
+      const t = O.techniques.find(x => x.id === v.ref);
+      const vq = "https://www.youtube.com/results?search_query=" + encodeURIComponent(t.titre.replace(/\(.*?\)/g, "") + " physiotutors");
+      const dv = window.KINE_VIDEO && KINE_VIDEO(t.id);
+      h += `<section class="card"><h3>📘 ${esc(t.titre)} (appli ortho · ${esc(t.cat || "")})</h3>${window.KINE_SCHEMAS && KINE_SCHEMAS[t.id] ? "" : ""}${linkify(fixOrtho(t.html || ""))}<p>${dv ? `<a href="${dv}" target="_blank" rel="noopener">▶ Vidéo du test</a> · ` : ""}<a href="${vq}" target="_blank" rel="noopener">▶ Rechercher la vidéo (YouTube, Physiotutors…)</a></p>${srcList(t.src, "ortho")}</section>`;
+    }
+  }
+  const strs = Object.values(STR).filter(s => s.tests.includes(k));
+  h += `<details class="card fold" open><summary>🔗 Relié à</summary>
+    <h4>🩺 Fiches qui citent ce test (${T.fiches.length})</h4>${T.fiches.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[(FBYID[id] || {}).app] || ""} ${esc(fTitle(id))}<span class="go">›</span></a>`).join("") || "<p class='small'>Aucune.</p>"}
+    ${strs.length ? `<h4>🦴 Structures testées</h4><div class="chips">${strs.map(s => `<a class="chip" href="#/s/${s.id}">${esc(s.nom)}</a>`).join("")}</div>` : ""}
+    ${(() => { const c = casOfSections(T.sections); const extra = casWithTest(k, c); return (c.length ? `<h4>🧑‍⚕️ Cas cliniques où il apparaît (${c.length})</h4>${c.map(casRow).join("")}` : "") + extra; })()}</details>`;
+  const rem = REM.filter(r => (T.pats || []).some(p => norm(r.t + " " + r.txt).includes(p)));
+  return h + remHtml(rem);
+}
+function casWithTest(k, have) {
+  have = new Set(have || []);
+  const refs = TESTS[k].variantes.filter(v => v.app === "msp").map(v => v.ref), out = [];
+  for (const p of Object.values(M.PATHOS)) { if (!L.fiches["msp:" + p.id]) continue; p.cas.forEach(c => { const s = JSON.stringify(c); if (!have.has(p.id + "/" + c.id) && refs.some(r => s.includes(`"${r}"`))) out.push(`<a class="mrow" href="#/cas/${p.id}/${c.id}">${esc(c.titre)}<span class="go">›</span></a>`); }); }
+  return out.length ? `<h4>🧑‍⚕️ Cas où ce test est proposé dans les bilans (${out.length})</h4>${out.join("")}` : "";
+}
+
+// ---------- Fiches anatomiques : reprises SANS modification de l'appli d'anat (même rendu), + liens ajoutés ----------
+const cap = s => { s = String(s ?? ""); return s.charAt(0).toUpperCase() + s.slice(1); };
+const isWeb = k => String(k).startsWith("web-");
+const imgTags = keys => (keys || []).filter(k => Q.imgs && Q.imgs[k]).map(k => `<span class="picw ${isWeb(k) ? "out" : "in"}"><em>${isWeb(k) ? "🌐 Hors cours · Wikimedia Commons" : "📑 Ton cours"}</em><img class="aimg pic" data-ai="${esc(k)}" alt="${isWeb(k) ? "Image ajoutée, hors cours" : "Image du cours"}"></span>`).join("");
+const webCredit = k => `<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent((Q.imgCap[k] || "").split(" – ")[0])}" target="_blank" rel="noopener">${esc(Q.imgCap[k] || "")}</a>`;
+const webImg = f => { if (!f || !f.web || !Q.imgs[f.web[0]]) return ""; const L2 = [f.web[0], ...(f.webx || [])].filter(k => Q.imgs[k]);
+  return `<figure class="web"><div class="pics">${imgTags(L2)}</div><figcaption class="small"><b>⚠ Cette image ne vient pas de ton cours.</b> ${f.web[1] ? "Planche d'ensemble de la région : la structure n'y est pas toujours légendée. " : ""}Origine : Wikimedia Commons, ${L2.map(webCredit).join(" ; ")}</figcaption></figure>`; };
+const sHref = n => { const s = STRBYNAME[n]; return s ? "#/s/" + s.id : "#/fiche/" + encodeURIComponent(n); };
+const galImg = f => !f || !f.gal ? "" : `<div class="mgal">${f.gal.filter(n => Q.fiches[n]).map(n => `<a href="${sHref(n)}">${Q.fiches[n].web ? imgTags([Q.fiches[n].web[0]]).replace('class="aimg pic"', 'class="aimg pic nozoom"') : ""}<span>${esc(cap(n))}</span></a>`).join("")}</div><p class="small">⚠ Images des muscles : hors cours (origine et auteur dans la fiche de chaque muscle).</p>`;
+const srcText = src => src ? `${Q.sources[src[0]] || src[0]}, page ${src[1]} du PDF` : "";
+// la source d'une fiche anat devient cliquable : elle ouvre la page du cours (images-XX.js)
+const srcClick = src => { if (!src) return ""; const k = src[0] + "-" + src[1]; return Q.imgs[k] ? `<a href="#/apage/${encodeURIComponent(k)}">${esc(srcText(src))}</a>` : esc(srcText(src)); };
+const ficheList = f => `<ul class="facts">${f.facts.map(([k, v]) => `<li><b>${esc(k)}</b>${linkStruct(esc(v))}</li>`).join("")}</ul><div class="small" style="margin-top:6px">📄 ${(f.src || []).map(srcClick).join(" · ")}</div>`;
+const palpaBlocks = f => (f.palpa || []).map(b => `<div class="palpa"><b>🖐 Palpation${b.titre && norm(b.titre) !== norm(f._name || "") ? " – " + esc(b.titre) : ""}</b><div>${esc(b.how)}</div><div class="small">📄 ${srcClick(b.src)}</div>${b.imgs && b.imgs.length ? `<div class="pics">${imgTags(b.imgs)}</div>` : ""}</div>`).join("");
+const bare = s => norm(s.replace(/\s*\(.*?\)/g, ""));
+function trajets(name) {
+  const want = [name, ...((Q.partOf || {})[name] || [])].map(bare), out = [];
+  for (const n of Object.values(Q.nerfs || {})) for (const m of n.muscles || []) if (want.includes(bare(m.n))) {
+    let cur = n, src = n.rac ? n : null, txt = cap(n.nom);
+    while (cur.parent) { txt += " → " + (cur.kind || "branche") + " de : "; cur = Q.nerfs[cur.parent]; txt += cur.nom; if (!src && cur.rac) src = cur; }
+    txt += src ? " → vient de " + src.rac + (src === n ? "" : " (racines de : " + src.nom + ")") : " → racines non précisées dans le cours";
+    out.push([m.n, txt]);
+  }
+  return out.length ? `<ul class="facts">${out.map(([m, x]) => `<li><b>Trajet nerveux – ${esc(m)}</b>${esc(x)}</li>`).join("")}</ul>` : "";
+}
+// dans les faits d'anatomie, les noms d'autres structures deviennent cliquables (texte inchangé)
+function linkStruct(t) { return t; }
+const CAT_LABEL = { muscle: "Muscle", nerf: "Nerf", ligament: "Ligament", artic: "Articulation", os: "Os", palpa: "Palpation", autre: "Autre" };
+const REG_LABEL = { ms: "Membre supérieur", mi: "Membre inférieur", ax: "Tête, cou et tronc" };
+const casOfSections = secs => { const out = new Map(); (secs || []).forEach(x => { const [f, s] = x.split("|"); if (s && s.startsWith("cas:") && f.startsWith("msp:")) out.set(f.slice(4) + "/" + s.slice(4), f); if (f.startsWith("orthocas:")) out.set("o/" + f, f); }); return [...out.keys()]; };
+const casRow = key => { if (key.startsWith("o/")) { const id = key.slice(2); return `<a class="mrow" href="${fHref(id)}">🧑‍⚕️ ${esc(fTitle(id))} <span class="small">· cas ortho</span><span class="go">›</span></a>`; }
+  const [pid, cid] = key.split("/"), p = M.PATHOS[pid], c = p && p.cas.find(x => x.id === cid); return c ? `<a class="mrow" href="#/cas/${pid}/${cid}">🧑‍⚕️ ${c.origine === "invente" ? "🧪 " : ""}${esc(c.titre)} <span class="small">· ${esc(p.court)}</span><span class="go">›</span></a>` : ""; };
+function viewStructure(k) {
+  const S = STR[k]; if (!S) return `<div class="card">Structure inconnue. <a href="#/">Accueil</a></div>`;
+  vu("s:" + k);
+  const name = S.nom, f = Q.fiches[name] || { facts: [], src: [] }; f._name = name;
+  const qs = qcmOfStructure(k);
+  // ---- la fiche de l'appli d'anat, à l'identique ----
+  let h = `${back("javascript:history.back()", "Retour")}<section class="card"><span class="tag">${CAT_LABEL[f.cat] || ""} · ${REG_LABEL[f.reg] || ""}</span>
+    <h2 style="margin-top:8px">${esc(cap(name))}</h2>${webImg(f)}${galImg(f)}${trajets(name)}${f.facts && f.facts.length ? ficheList(f) : ""}${palpaBlocks(f)}
+    ${f.imgs && f.imgs.length ? `<details ${f.cat === "nerf" ? "" : "open"}><summary>📑 Pages de tes cours (${f.imgs.length})</summary><div class="pics big">${imgTags(f.imgs)}</div></details>` : ""}
+    ${qs.length ? `<div class="actions"><button class="primary" data-act="qstr" data-id="${k}">M'interroger sur cette structure (${qs.length})</button></div>` : ""}</section>`;
+  const parts = (Q.partOf || {})[name]; if (parts) h += `<section class="card"><p class="small">Se compose de / fait partie de : ${parts.map(n => `<a href="${sHref(n)}">${esc(n)}</a>`).join(", ")}</p></section>`;
+  // ---- ajouté : tout ce qui est relié ----
+  const tl = S.tests.map(t => TESTS[t]).filter(Boolean).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const pf = S.fiches.filter(id => FBYID[id] && (FBYID[id].app === "msp" || FBYID[id].app === "ortho"));
+  const other = S.fiches.filter(id => !pf.includes(id) && !(FBYID[id] || {}).app?.endsWith("cas"));
+  const cas = casOfSections(S.sections);
+  const sp = [norm(name), ...(S.pats || [])].filter(p => p.length >= 3);
+  const own = pf.filter(id => sp.some(p => new RegExp("(^|[^a-z])" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z]|$)").test(norm(fTitle(id)))));
+  const tl2 = [...new Set(own.flatMap(id => [...bf(id).tests]))].filter(t => !S.tests.includes(t) && TESTS[t]).map(t => TESTS[t]).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  h += `<section class="card"><h3>🔗 Relié à « ${esc(name)} »</h3>
+    <h4>🧪 Tests qui la concernent (${tl.length})</h4>${tl.length ? `<div class="chips">${tl.map(t => `<a class="chip" href="#/t/${t.id}">${t.variantes.some(v => v.app === "msp" && window.KINE_MSP && KINE_MSP(v.ref)) ? "🎨 " : ""}${esc(t.nom)}</a>`).join("")}</div>` : "<p class='small'>Aucun test de tes cours ne la cite.</p>"}
+    ${tl2.length ? `<h4>🧪 Tests utilisés dans ses pathologies (${tl2.length})</h4><p class="small">Cités dans : ${own.map(id => `<a href="${fHref(id)}">${esc(fTitle(id))}</a>`).join(", ")}</p><div class="chips">${tl2.map(t => `<a class="chip" href="#/t/${t.id}">${esc(t.nom)}</a>`).join("")}</div>` : ""}
+    <h4>🩺 Pathologies qui l'impliquent (${pf.length})</h4>${pf.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[FBYID[id].app]} ${esc(fTitle(id))}${A && FBYID[id].atlas ? "" : ""}<span class="go">›</span></a>`).join("") || "<p class='small'>Aucune pour l'instant.</p>"}
+    ${cas.length ? `<h4>🧑‍⚕️ Cas cliniques (${cas.length})</h4>${cas.map(casRow).join("")}` : ""}
+    ${other.length ? `<details class="sub"><summary>📑 Chapitres et Fullphysio qui en parlent (${other.length})</summary>${other.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[(FBYID[id] || {}).app] || ""} ${esc(fTitle(id))}<span class="go">›</span></a>`).join("")}</details>` : ""}</section>`;
+  return h;
+}
+function viewAPage(k) { // une page de cours d'anat (images-XX.js)
+  const [s, p] = [k.replace(/-\d+$/, ""), k.split("-").pop()];
+  return `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📄 ${esc(Q.sources[s] || s)} · page ${esc(p)}</h2><div class="pics big">${imgTags([k])}</div><div class="actions">${Q.imgs[s + "-" + (+p - 1)] ? `<a class="btn" href="#/apage/${s}-${+p - 1}">‹ Page précédente</a>` : ""}${Q.imgs[s + "-" + (+p + 1)] ? `<a class="btn" href="#/apage/${s}-${+p + 1}">Page suivante ›</a>` : ""}</div></section>`;
+}
+
+function viewTerrain(k) {
+  const T = TERR[k]; if (!T) return `<div class="card">Terrain inconnu.</div>`;
+  vu("r:" + k);
+  const by = {}; T.extraits.forEach(e => (by[e.f] = by[e.f] || []).push(e));
+  const pf = T.fiches.filter(id => FBYID[id] && (FBYID[id].app === "msp" || FBYID[id].app === "ortho"));
+  const cas = [];
+  for (const f of FICHES) if (f.app === "msp") M.PATHOS[f.ref].cas.forEach(c => { if (T.pats.some(p => norm(JSON.stringify(c)).includes(p))) cas.push(`<a class="mrow" href="#/cas/${f.ref}/${c.id}">${esc(c.titre)}<span class="go">›</span></a>`); });
+  return `${back("#/", "Accueil")}<section class="card"><h2>🌱 ${esc(T.nom)}</h2><p class="small">Fiche construite en rassemblant TOUT ce que disent tes supports sur ce terrain : ${T.extraits.length} passages dans ${T.fiches.length} fiches. Chaque passage renvoie à sa fiche (et donc à ses sources).</p></section>
+   <details class="card fold"><summary>🩺 Pathologies concernées (${pf.length})</summary>${pf.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[FBYID[id].app]} ${esc(fTitle(id))}<span class="go">›</span></a>`).join("")}</details>
+   ${cas.length ? `<details class="card fold"><summary>🧑‍⚕️ Cas cliniques MSP avec ce terrain (${cas.length})</summary>${cas.join("")}</details>` : ""}
+   <details class="card fold"><summary>📖 Ce que disent tes supports (${T.extraits.length} passages)</summary>${Object.entries(by).map(([f, L2]) => `<details class="sub"><summary>${ICO[(FBYID[f] || {}).app] || ""} ${esc(fTitle(f))} <span class="small">(${L2.length})</span></summary><ul>${L2.map(e => `<li>${linkify(esc(e.x))} <span class="small">· <a href="${fHref(f)}">${esc(e.t)}</a></span></li>`).join("")}</ul></details>`).join("")}</details>`;
+}
+
+function viewCas(pid, cid) {
+  const p = M.PATHOS[pid]; const c = p && p.cas.find(x => x.id === cid); if (!c) return `<div class="card">Cas inconnu.</div>`;
+  vu("c:" + cid);
+  const step = e => `<details class="card fold"><summary>${esc(e.titre || e.type)}</summary>${e.consigne ? `<p class="small">${esc(e.consigne)}</p>` : ""}<ul>${(e.items || []).map(it => `<li>${it.ok === false ? "❌ " : it.ok ? "✔ " : ""}${linkify(esc(it.q || it.t || it.b || ""))}${it.r ? ` → ${linkify(esc(it.r))}` : ""}${it.why ? ` <span class="small">(${esc(it.why)})</span>` : ""}${(it.tests || []).map(t => { const k = Object.keys(TESTS).find(k => TESTS[k].variantes.some(v => v.app === "msp" && v.ref === t)); return k ? ` <a class="chip" href="#/t/${k}">🧪 ${esc(TESTS[k].nom)}</a>` : ""; }).join("")}</li>`).join("")}</ul></details>`;
+  return `${back(fHref("msp:" + pid), p.court)}<section class="card"><h2>🧑‍⚕️ ${c.origine === "invente" ? "🧪 " : ""}${esc(c.titre)}</h2><p>${linkify(esc(c.fiche || ""))}</p><p class="small">Fiche : ${fLink("msp:" + pid)} · pour le faire « pas à pas » en écrivant tes réponses, ouvre-le dans l'appli Révisions MSP.</p>${srcList(c.src)}</section>${(c.etapes || []).map(step).join("")}`;
+}
+
+function viewRemarques() {
+  const G = {}; REM.forEach(r => (G[r.g || "Autres"] = G[r.g || "Autres"] || []).push(r));
+  return `${back("#/", "Accueil")}<section class="card"><h2>⚠️ Remarques : contradictions et erreurs (${REM.length})</h2><p class="small">Repérées dans tes supports par les applis MSP et ortho. Règle des applis : CR MSP de l'année > cours des profs > synthèses d'étudiants > références externes.</p></section>${Object.entries(G).map(([g, L2]) => `<details class="card fold"><summary>${esc(g)} (${L2.length})</summary>${L2.map(r => `<div class="rem"><b>${esc(r.t)}</b> <span class="tag">${r.app}</span><p>${linkify(esc(r.txt))}</p></div>`).join("")}</details>`).join("")}`;
+}
+
+function viewDoc(doc, p) {
+  // cours ortho : pages PDF dans img-<doc>.bin (oc-<doc>-pNNN.webp), documents Word dans oc-<doc>-doc.js (MSPDOCHTML)
+  const C = window.ORTHOCOURS && ORTHOCOURS.docs && ORTHOCOURS.docs[doc];
+  if (C && C.type === "html") {
+    const H = (window.MSPDOCHTML || {})[doc];
+    if (!H) { loadScript("oc-" + doc + "-doc.js").then(render).catch(() => {}); return `<div class="card">Chargement du document…</div>`; }
+    return `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📝 ${esc(C.t)}</h2><p class="small">📁 ${esc(C.f || "")}</p>${H}</section>`;
+  }
+  const n = C ? C.n || 0 : 0; p = Math.max(1, +p || 1);
+  return `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📄 ${esc(C ? C.t : "Cours " + doc)} · page ${p}${n ? " / " + n : ""}</h2>${C ? `<p class="small">📁 ${esc(C.g || "")} › ${esc(C.f || "")}</p>` : ""}<img src="oc-${doc}-p${String(p).padStart(3, "0")}.webp" alt="page ${p}" style="width:100%"><div class="actions">${p > 1 ? `<a class="btn" href="#/doc/${doc}/${p - 1}">‹ Page précédente</a>` : ""}${!n || p < n ? `<a class="btn" href="#/doc/${doc}/${p + 1}">Page suivante ›</a>` : ""}</div></section>`;
+}
+
+// ---------- Recherche ----------
+function search(q) {
+  q = norm(q).trim(); if (q.length < 2) return "";
+  const words = q.split(/\s+/);
+  const hit = s => { const n = norm(s); return words.every(w => n.includes(w)); };
+  const fl = FICHES.filter(f => hit(f.titre + " " + (f.court || ""))).slice(0, 15);
+  const tl = Object.values(TESTS).filter(t => hit(t.nom)).slice(0, 15);
+  const sl = Object.values(STR).filter(s => hit(s.nom)).slice(0, 15);
+  const rl = Object.values(TERR).filter(t => hit(t.nom));
+  const atl = A && window.ATLASV ? ATLASV.search(q) : "";
+  return `<section class="card">${atl}${fl.length ? `<h4>🩺 Fiches</h4>${fl.map(rowF).join("")}` : ""}${tl.length ? `<h4>🧪 Tests</h4>${tl.map(t => `<a class="mrow" href="#/t/${t.id}">${esc(t.nom)}<span class="go">›</span></a>`).join("")}` : ""}${sl.length ? `<h4>🦴 Structures</h4>${sl.map(s => `<a class="mrow" href="#/s/${s.id}">${esc(s.nom)}<span class="go">›</span></a>`).join("")}` : ""}${rl.length ? `<h4>🌱 Terrains</h4>${rl.map(t => `<a class="mrow" href="#/terrain/${t.id}">${esc(t.nom)}<span class="go">›</span></a>`).join("")}` : ""}${!(fl.length || tl.length || sl.length || rl.length || atl) ? "<p>Rien trouvé.</p>" : ""}</section>`;
+}
+
+// ---------- Routeur ----------
+function toast(html) { document.querySelectorAll(".toast").forEach(x => x.remove()); const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html; document.body.appendChild(t); setTimeout(() => t.remove(), 3000); }
+function modal(html) { document.querySelector(".modal")?.remove(); const m = document.createElement("div"); m.className = "modal"; m.innerHTML = `<div class="mbox">${html}</div>`; m.addEventListener("click", e => { if (e.target === m || e.target.dataset.act === "closeM") m.remove(); }); document.body.appendChild(m); }
+const route = () => (location.hash || "#/").replace(/^#\/?/, "").split("/").map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+let LAST = "";
+function render() {
+  const r = route(); let html, title = "Pathologies";
+  try {
+    if (!window.LIENS) html = `<div class="card">Données manquantes (data/liens.js).</div>`;
+    else if (r[0] === "f") { html = viewFiche(r.slice(1).join("/")); title = fTitle(r.slice(1).join("/")); }
+    else if (r[0] === "t") { html = viewTest(r[1]); title = (TESTS[r[1]] || {}).nom || "Test"; }
+    else if (r[0] === "fiche") { const x = STRBYNAME[r[1]]; html = x ? viewStructure(x.id) : `<div class="card">Fiche introuvable.</div>`; title = r[1]; }
+    else if (r[0] === "apage") { html = viewAPage(r[1]); title = "Cours d'anatomie"; }
+    else if (r[0] === "mdoc") { html = viewMDoc(r[1], r[2]); title = "Cours MSP"; }
+    else if (r[0] === "s") { html = viewStructure(r[1]); title = (STR[r[1]] || {}).nom || "Structure"; }
+    else if (r[0] === "terrain") { html = viewTerrain(r[1]); title = (TERR[r[1]] || {}).nom || "Terrain"; }
+    else if (r[0] === "cas") { html = viewCas(r[1], r[2]); title = "Cas clinique"; }
+    else if (r[0] === "qcm") { html = viewQuiz(); title = "QCM"; }
+    else if (r[0] === "enfants") { html = viewKids(); title = "Les enfants"; }
+    else if (r[0] === "remarques") { html = viewRemarques(); title = "Remarques"; }
+    else if (r[0] === "doc") { html = viewDoc(r[1], r[2]); title = "Cours"; }
+    else if (r[0] === "atlas" && window.ATLASV) { const v = ATLASV.view(r.slice(1)); html = v.html; title = v.title || "Atlas"; }
+    else html = viewHome();
+  } catch (e) { console.error(e); html = `<div class="card">Erreur : ${esc(e.message)} <a href="#/">Accueil</a></div>`; }
+  $("#app").innerHTML = window.pkFix ? pkFix(html) : html; $("#title").textContent = title; document.title = title + " · Pathologies";
+  if (location.hash !== LAST) window.scrollTo(0, 0); LAST = location.hash; hydrate();
+  if (window.KIDS_PATHO) KIDS_PATHO.decorate && KIDS_PATHO.decorate(r);
+}
+window.addEventListener("hashchange", render);
+document.addEventListener("change", e => { const k = e.target.dataset.set; if (k) { SET[k] = e.target.value; save(K_SET, SET); render(); document.querySelector("details.fold")?.setAttribute("open", ""); } });
+document.addEventListener("input", e => { if (e.target.id === "q") $("#qres").innerHTML = search(e.target.value); });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return; const a = b.dataset.act, id = b.dataset.id;
+  if (a === "qans") answer(b.dataset.j);
+  else if (a === "kSel") { const t = b.dataset.t, st = KQ[t] = KQ[t] || { sel: [], done: false }; if (st.done) return; const j = +b.dataset.j; st.sel = st.sel.includes(j) ? st.sel.filter(x => x !== j) : [...st.sel, j]; render(); }
+  else if (a === "kOk") { const t = b.dataset.t; KQ[t].done = true; const S = KINE_MSP(t); qcmRes("cab:" + t, S.q.ok.length === KQ[t].sel.length && S.q.ok.every(j => KQ[t].sel.includes(j))); render(); }
+  else if (a === "kReset") { delete KQ[b.dataset.t]; render(); }
+  else if (a === "qnext") { QZ.i++; render(); }
+  else if (a === "qagain") { QZ.items.forEach(x => { delete x._done; delete x._opts; }); QZ.i = 0; QZ.ok = 0; render(); }
+  else if (a === "qfiche") startQuiz("QCM : " + fTitle(id), qcmOfFiche(id), location.hash);
+  else if (a === "qtest") startQuiz("QCM : " + TESTS[id].nom, qcmOfTest(id), location.hash);
+  else if (a === "qstr") startQuiz("QCM : " + STR[id].nom, qcmOfStructure(id), location.hash);
+  else if (a === "qmix") startQuiz("QCM au hasard", FICHES.flatMap(f => qcmOfFiche(f.id)), "#/");
+  else if (a === "qfail") startQuiz("Mes erreurs", FICHES.flatMap(f => qcmOfFiche(f.id)).filter(q => QR[q.id] && !QR[q.id].r), "#/");
+});
+window.APPLI = { M, O, Q, FP, L, FICHES, FBYID, TESTS, STR, TERR, linkify, fHref, fTitle, rowF, render, VUES, ZONES, GROUPES };
+render();

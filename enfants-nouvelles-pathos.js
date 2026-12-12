@@ -18,6 +18,9 @@
   const ICO = { genou: "🦵", pied: "🦶", epaule: "💪", muscle: "💪", dos: "🦴", cou: "🦴", hanche: "🦴", os: "🦴", geria: "👵", bebe: "👶", nerf: "⚡" };
   const PF = ["Lila", "Nina", "Zoé", "Inès", "Maëlle", "Romane", "Lou", "Jade", "Alba", "Iris", "Mila", "Elsa", "Capucine", "Margaux", "Suzanne", "Agathe", "Rose", "Lina", "Héloïse", "Clémence"];
   const PM = ["Tom", "Nils", "Hugo", "Léon", "Sacha", "Malo", "Élio", "Gabin", "Noé", "Basile", "Isaac", "Marius", "Timéo", "Arthur", "Lucien", "Oscar", "Achille", "Côme", "Félix", "Joseph"];
+  const PF2 = ["Marie", "Rose", "Lou", "Anne", "Jeanne", "Louise", "Claire", "Fleur", "Line", "Sophie", "Lise", "Belle", "Luce", "Mai", "Neige", "Perle", "Joy", "Sol", "Paz", "Eve"];
+  const PM2 = ["Louis", "Paul", "Jean", "Pierre", "Marc", "Luc", "Max", "Victor", "Jules", "Henri", "Ange", "Yves", "Léo", "René", "Remi", "Tim", "Ben", "Gus", "Sam", "Elie"];
+  const USED = new Set();
   const COL = ["ff9fc0", "5fa8f0", "7fc98a", "ffd84d", "c9a0e8", "5fd0c9", "ff8f3c", "e5485a", "a8905a", "8f7bea", "2f9a8f", "ff6fa8"];
   const MO = ["pois", "etoile", "coeur", "nuage", "fleur", "vague", "raye", "vichy"];
   const HSF = ["queue", "couettes", "boucle", "carre", "nattes", "long", "afro", "ondule", "chignon"], HSM = ["court", "epis", "meche", "boucle", "rond", "houppe", "cote", "afro", "degrade"];
@@ -40,7 +43,10 @@
         `@tee/fff/${c2} dessin=nxm${lun}${gil} pose=leve o:${e3}:S o:${p}:G`,
         (g === "f" && i % 3 === 0 ? `@robe/${c2}/fff mo=${mo}${lun} coat=medaille/` : `@patte/fff/${c2} c3=${c2} dessin=nxm${lun} coat=medaille/`) + ` pose=${["victoire", "coucou", "hanche", "ouvert", "tient"][i % 5]} o:${p}:S etoiles`,
       ];
-      const k = X.parseKid([name, g, sk, hc, hs, ey, "", `représente « ${titre} » (appli pathologies).`, ...st].join("|"), 9000 + i); if (!k) return;
+      // les prénoms doivent être uniques : prénom seul, sinon prénom composé (400 possibilités par genre)
+      const P = g === "f" ? PF : PM, P2 = g === "f" ? PF2 : PM2; let k = null;
+      for (let t = -1; t < 400 && !k; t++) { const nm = t < 0 ? name : P[(i + t) % 20] + "-" + P2[(Math.floor(t / 20) + i) % 20]; if (USED.has(nm)) continue; USED.add(nm); k = X.parseKid([nm, g, sk, hc, hs, ey, "", `représente « ${titre} » (appli pathologies).`, ...st].join("|"), 9000 + i); }
+      if (!k) return;
       k.id = "patho-" + key.replace(":", "-"); k.theme = "patho"; const [app, pid] = key.split(":");
       k.patho = { app, pid, titre, fam, decor: F.d, ico: ICO[fam] || "🦴", old: !!old, nouveau: true }; out.push(k);
     });

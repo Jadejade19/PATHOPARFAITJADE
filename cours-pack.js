@@ -7,8 +7,9 @@
   const CN = "jadcours-v1", BINS = {}, BLK = {}, URLS = {}, TXT = {};
   const MIME = n => /\.webp$/i.test(n) ? "image/webp" : /\.png$/i.test(n) ? "image/png" : /\.gif$/i.test(n) ? "image/gif" : /\.js$/i.test(n) ? "text/javascript" : "image/jpeg";
   const ld = (src, ok) => new Promise((res, rej) => { if (ok()) return res(); const s = document.createElement("script"); s.src = src; s.onload = () => ok() ? res() : rej(new Error(src + " vide")); s.onerror = () => { s.remove(); rej(new Error(src + " introuvable")); }; document.head.appendChild(s); });
-  let pC = null, pO = null;
-  const needC = () => pC || (pC = ld("cours/pack-index.js", () => !!window.CPK).catch(e => { pC = null; throw e; }));
+  let pC = null, pO = null, CB = "";
+  // les packs peuvent être à la racine (dépôt GitHub « à plat ») ou dans cours/ (dossier sur le PC)
+  const needC = () => pC || (pC = ld("pack-index.js", () => !!window.CPK).then(() => { CB = ""; }, () => ld("cours/pack-index.js", () => !!window.CPK).then(() => { CB = "cours/"; })).catch(e => { pC = null; throw e; }));
   const needO = () => pO || (pO = ld("img-index.js", () => !!window.OIMG).catch(e => { pO = null; throw e; }));
   // fichier .bin entier (cours ortho : petits fichiers, un par cours)
   const whole = url => BINS[url] || (BINS[url] = fetch(url).then(r => { if (!r.ok) throw new Error(url + " introuvable"); return r.blob(); }).catch(e => { delete BINS[url]; throw e; }));
@@ -28,7 +29,7 @@
     if (c && key) try { await c.put(key, new Response(b)); } catch {}
     return b;
   }
-  const docBlock = id => BLK[id] || (BLK[id] = (() => { const d = CPK.d[id]; return part("cours/" + CPK.b[d[0]], d[1], d[2], new URL("cours/_doc/" + id + "?v=" + CPK.v, location.href).href); })().catch(e => { delete BLK[id]; throw e; }));
+  const docBlock = id => BLK[id] || (BLK[id] = (() => { const d = CPK.d[id]; return part(CB + CPK.b[d[0]], d[1], d[2], new URL("cours/_doc/" + id + "?v=" + CPK.v, location.href).href); })().catch(e => { delete BLK[id]; throw e; }));
   async function blobOf(name) {
     if (/^oc-/.test(name)) {
       await needO(); const e = OIMG[name]; if (!e) throw new Error("image inconnue");
@@ -40,7 +41,7 @@
     if (!f) throw new Error("image absente des cours");
     const id = name.split("/")[1], d = CPK.d[id];
     if (d && d[0] === f[0]) return (await docBlock(id)).slice(f[1] - d[1], f[1] - d[1] + f[2], MIME(name));
-    return (await part("cours/" + CPK.b[f[0]], f[1], f[2], null)).slice(0, f[2], MIME(name));
+    return (await part(CB + CPK.b[f[0]], f[1], f[2], null)).slice(0, f[2], MIME(name));
   }
   const urlOf = name => URLS[name] || (URLS[name] = blobOf(name).then(b => URL.createObjectURL(new Blob([b], { type: MIME(name) }))).catch(e => { delete URLS[name]; throw e; }));
   // document texte (cours/<id>/doc.js rangé dans le .bin) : remplace loadPack("cours/<id>/doc")

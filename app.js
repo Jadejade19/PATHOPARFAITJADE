@@ -76,6 +76,7 @@ const METHODE = f => (f.types || []).includes("methode") && !(f.types || []).som
 if (ART && window.KIDS_NEW) KIDS_NEW(FICHES.filter(f => !METHODE(f) && !ART.PATHO_BY[f.id]).map(f => ({ key: f.id, titre: f.titre, fam: (f.groupes || []).includes("pedia") ? "bebe" : ZFAM[f.zones[0]] || "os", old: (f.groupes || []).includes("geria") })));
 const kidOf = fid => ART && ART.PATHO_BY ? ART.PATHO_BY[fid] : null;
 function kidOk(fid) {
+  if (typeof ALIAS !== "undefined" && ALIAS[fid]) return (KID[fid] || 0) + kidOk(ALIAS[fid]);
   let n = KID[fid] || 0; const [app, pid] = fid.split(":");
   if (app === "msp") { const Mp = load("revanat-msp-v1", {}) || {}, pre = "msp:" + pid + ":"; for (const k in Mp) if (k.startsWith(pre) && Mp[k] && Mp[k].ok) n += Mp[k].ok; }
   if (app === "ortho") { const Pp = load("revanat-ortho-v1", {}) || {}; O.qcm.filter(q => q.patho === pid).forEach(q => { const r = Pp["q:" + q.id]; if (r && r.ok) n += r.ok; }); }
@@ -91,9 +92,9 @@ function kidScene(fid, small) {
     <p><b>${esc(k.name)}</b> ${k.patho.ico || ""} · ${esc((ART.HSTAGES || [])[st] || "")} ${k.patho.nouveau ? `<span class="tag">nouvel enfant</span>` : ""}<br><span class="small">${next !== undefined ? `Encore ${next - n} bonne${next - n > 1 ? "s" : ""} réponse${next - n > 1 ? "s" : ""} aux QCM de cette pathologie pour grandir.` : "Il a fini de grandir : bravo !"} (${n} bonnes réponses en tout)</span></p></section>`;
 }
 function viewKids() {
-  const L2 = FICHES.filter(f => kidOf(f.id)).map(f => ({ f, st: kidStage(f.id), n: kidOk(f.id) })).sort((a, b) => b.n - a.n || a.f.titre.localeCompare(b.f.titre, "fr"));
+  const L2 = [...FICHES.filter(f => kidOf(f.id)), ...(typeof AP !== "undefined" ? AP.filter(p => !ALIAS["atlas:" + p.id] && kidOf("atlas:" + p.id)).map(p => ({ id: "atlas:" + p.id, titre: p.nom, atl: 1 })) : [])].map(f => ({ f, st: kidStage(f.id), n: kidOk(f.id) })).sort((a, b) => b.n - a.n || a.f.titre.localeCompare(b.f.titre, "fr"));
   return `${back("#/", "Accueil")}<section class="card"><h2>👶 Les enfants des pathologies (${L2.length})</h2><p class="small">Un enfant par pathologie. Il grandit en 6 âges avec tes bonnes réponses aux QCM de sa pathologie (${PFED.slice(1).join(", ")} bonnes réponses).</p></section>
-    <section class="card"><div class="kgal">${L2.map(({ f, st, n }) => `<a href="${fHref(f.id)}">${kidScene(f.id, true)}<span><b>${esc(kidOf(f.id).name)}</b> · ${esc((ART.HSTAGES || [])[st] || "")}<br><span class="small">${esc(f.titre)}</span></span></a>`).join("")}</div></section>`;
+    <section class="card"><div class="kgal">${L2.map(({ f, st, n }) => `<a href="${f.atl ? "#/atlas/p/" + encodeURIComponent(f.id.slice(6)) : fHref(f.id)}">${kidScene(f.id, true)}<span><b>${esc(kidOf(f.id).name)}</b> · ${esc((ART.HSTAGES || [])[st] || "")}<br><span class="small">${esc(f.titre)}</span></span></a>`).join("")}</div></section>`;
 }
 
 // ---------- Liens automatiques dans le texte ----------
@@ -209,6 +210,60 @@ function qcmOfTest(k) {
 function qcmOfStructure(k) {
   const S = STR[k]; const qs = (Q.questions || []).filter(q => q.s === S.nom);
   return qs.map(q => ({ id: "anat:" + q.id, q: esc(q.q), a: [esc(q.a)], d: (q.d || []).slice(0, 3).map(esc), srcTxt: (Q.sources[(q.src || [])[0]] || "") + (q.src ? " p. " + q.src[1] : "") }));
+}
+
+
+// ---------- Pathologies de l'atlas : enfant, QCM, pages de cours où elles sont citées ----------
+const AP = A ? A.pathologies : [], APB = {}; AP.forEach(p => APB[p.id] = p);
+const AFAM = { cervical: "cou", tete: "cou", thoracique: "dos", lombaire: "dos", sacro_iliaque: "hanche", bassin: "hanche", hanche: "hanche", cuisse: "muscle", genou: "genou", jambe: "muscle", cheville: "pied", pied: "pied", epaule: "epaule", bras: "epaule", coude: "epaule", poignet: "epaule", main: "epaule" };
+const ALIAS = {}; // atlas:id -> fiche qui a déjà son enfant
+if (ART && window.KIDS_NEW && AP.length) {
+  const neu = [];
+  for (const p of AP) {
+    const key = "atlas:" + p.id, f0 = (p.fiches || []).find(f => kidOf(f) && FBYID[f] && norm(FBYID[f].titre).includes(norm(p.nom).slice(0, 12)));
+    if (p.statut === "fiche" && f0) { ALIAS[key] = f0; continue; }
+    if (!ART.PATHO_BY[key]) neu.push({ key, titre: p.nom, fam: p.fam || AFAM[((p.zones || [])[0] || {}).zone] || "os", old: !!p.old });
+  }
+  if (neu.length) KIDS_NEW(neu);
+  for (const [k, f] of Object.entries(ALIAS)) if (!ART.PATHO_BY[k]) ART.PATHO_BY[k] = ART.PATHO_BY[f];
+}
+const PG = (window.PPAGES || { p: {}, docs: {} });
+const maskName = (t, p) => { let x = t; [p.nom, ...(p.synonymes || [])].filter(n => n && n.length > 3).forEach(n => { x = x.replace(new RegExp(accRx(norm(n)), "gi"), "…"); }); return x; };
+const AQF = [["definition", "Définition"], ["epidemiologie", "Épidémiologie"], ["causes_facteurs_risque", "Causes / facteurs de risque"], ["mecanisme", "Mécanisme"], ["symptomes", "Symptômes"], ["aggravants", "Ce qui aggrave"], ["soulageants", "Ce qui soulage"], ["drapeaux", "Drapeaux"], ["examens_complementaires", "Examens complémentaires"], ["complications", "Complications"], ["diagnostic_differentiel", "Diagnostic différentiel"]];
+function voisins(p, n) {
+  const z = new Set((p.zones || []).map(x => x.zone)), fam = p.parent_id;
+  const sc = q => (q.parent_id === fam ? 3 : 0) + (q.zones || []).filter(x => z.has(x.zone)).length;
+  return shuffle(AP.filter(q => q.id !== p.id && !norm(q.nom).includes(norm(p.nom)) && !norm(p.nom).includes(norm(q.nom)))).sort((a, b) => sc(b) - sc(a)).slice(0, n);
+}
+function qcmOfAtlas(id) {
+  const p = APB[id]; if (!p) return []; const out = [], fid = "atlas:" + id;
+  for (const [k, lab] of AQF) (p[k] || []).forEach((l, i) => {
+    const t = l.t || l.texte || (typeof l === "string" ? l : ""); if (!t || t.length < 25) return;
+    const m = maskName(t, p); if (m === t && norm(t).includes(norm(p.nom))) return;
+    out.push({ id: `atlas:${id}:${k}:${i}`, q: `<span class="small">${esc(lab)}</span><br>De quelle pathologie parle-t-on ?<br>« ${esc(m)} »`, a: [esc(p.nom)], d: voisins(p, 3).map(q => esc(q.nom)), srcTxt: l.r || l.ref || "", fid });
+  });
+  const tests = (p.tests || []).filter(t => t.nom);
+  if (tests.length) { const autres = shuffle([...new Set(AP.filter(q => q.id !== id && (q.zones || []).some(z => (p.zones || []).some(y => y.zone === z.zone))).flatMap(q => (q.tests || []).map(t => t.nom)).filter(n => !tests.some(t => norm(t.nom) === norm(n))))]);
+    tests.slice(0, 4).forEach((t, i) => { if (autres.length >= 3) out.push({ id: `atlas:${id}:test:${i}`, q: `Quel test est cité dans tes cours pour : <b>${esc(p.nom)}</b> ?`, a: [esc(t.nom)], d: autres.slice(i * 3 % Math.max(1, autres.length - 3), i * 3 % Math.max(1, autres.length - 3) + 3).map(esc), expl: t.res ? esc(t.res) : "", srcTxt: t.r || "", fid }); }); }
+  if (p.parent_id && A.familles) { const fam = A.familles.find(f => f.id === p.parent_id), others = shuffle(A.familles.filter(f => f.id !== p.parent_id)).slice(0, 3);
+    if (fam) out.push({ id: `atlas:${id}:fam`, q: `Dans quelle famille ranges-tu <b>${esc(p.nom)}</b> ?`, a: [esc(fam.nom)], d: others.map(f => esc(f.nom)), fid }); }
+  (p.fiches || []).forEach(f => { if (FBYID[f] && !ALIAS["atlas:" + id]) qcmOfFiche(f).filter(q => norm(q.q + " " + q.a.join(" ")).includes(norm(p.nom))).forEach(q => out.push({ ...q, fid })); });
+  return out;
+}
+function pagesHtml(id) {
+  const p = APB[id], L2 = (PG.p[id] || []).slice(), seen = new Set(L2.map(x => x[0] + "/" + x[1]));
+  const ortho = []; for (const k in p) if (Array.isArray(p[k])) p[k].forEach(l => { if (l && l.pg && !seen.has("o" + l.pg.join("/"))) { seen.add("o" + l.pg.join("/")); ortho.push(l.pg); } });
+  (p.mentions || []).forEach(m => { if (m.doc && m.p && !seen.has("o" + m.doc + "/" + m.p)) { seen.add("o" + m.doc + "/" + m.p); ortho.push([m.doc, m.p]); } });
+  const n = L2.length + ortho.length; if (!n) return "";
+  const od = (d, pg) => { const D = (window.ORTHOCOURS && ORTHOCOURS.docs || {})[d] || {}; return `<figure class="mfig"><a href="#/doc/${d}/${pg}"><img loading="lazy" src="oc-${d}-p${String(pg).padStart(3, "0")}.webp" alt="Diapo ${pg}"></a><figcaption>📘 ${esc(D.t || "Cours ortho")} · diapo ${pg}</figcaption></figure>`; };
+  const md = ([d, pg, x]) => `<figure class="mfig"><a href="#/mdoc/${d}/${pg}"><img loading="lazy" src="cours/${d}/p${String(pg).padStart(3, "0")}.webp" alt="Page ${pg}"></a><figcaption>📗 ${esc(PG.docs[d] || "Cours MSP")} · page ${pg}<br><span class="small">« ${esc(x)} »</span></figcaption></figure>`;
+  return `<details class="card fold"><summary>🖼️ Pages de tes cours où on en parle (${n})</summary><p class="small">Touche une page pour l'ouvrir dans le cours complet.</p>${ortho.map(([d, pg]) => od(d, pg)).join("")}${L2.map(md).join("")}</details>`;
+}
+function atlasExtras(id) {
+  const p = APB[id]; if (!p) return { top: "", bottom: "" };
+  const key = "atlas:" + id, nq = qcmOfAtlas(id).length;
+  const top = kidScene(key) + `<section class="card"><div class="actions">${nq ? `<button data-act="qatlas" data-id="${esc(id)}">✅ QCM de cette pathologie (${nq})</button>` : ""}${(p.fiches || []).filter(f => FBYID[f]).slice(0, 3).map(f => `<a class="btn" href="${fHref(f)}">${ICO[FBYID[f].app] || "📄"} ${esc(FBYID[f].titre)}</a>`).join("")}</div></section>`;
+  return { top, bottom: pagesHtml(id) };
 }
 
 // ---------- Vues ----------
@@ -490,7 +545,7 @@ let LAST = "";
 function render() {
   const r = route(); let html, title = "Pathologies";
   try {
-    if (!window.LIENS) html = `<div class="card">Données manquantes (data/liens.js).</div>`;
+    if (!window.LIENS) html = `<div class="card">Données manquantes : le fichier liens.js doit être à côté de index.html.</div>`;
     else if (r[0] === "f") { html = viewFiche(r.slice(1).join("/")); title = fTitle(r.slice(1).join("/")); }
     else if (r[0] === "t") { html = viewTest(r[1]); title = (TESTS[r[1]] || {}).nom || "Test"; }
     else if (r[0] === "fiche") { const x = STRBYNAME[r[1]]; html = x ? viewStructure(x.id) : `<div class="card">Fiche introuvable.</div>`; title = r[1]; }
@@ -503,7 +558,7 @@ function render() {
     else if (r[0] === "enfants") { html = viewKids(); title = "Les enfants"; }
     else if (r[0] === "remarques") { html = viewRemarques(); title = "Remarques"; }
     else if (r[0] === "doc") { html = viewDoc(r[1], r[2]); title = "Cours"; }
-    else if (r[0] === "atlas" && window.ATLASV) { const v = ATLASV.view(r.slice(1)); html = v.html; title = v.title || "Atlas"; }
+    else if (r[0] === "atlas" && window.ATLASV) { const v = ATLASV.view(r.slice(1)); html = v.html; title = v.title || "Atlas"; if (r[1] === "p" && APB[r[2]]) { const x = atlasExtras(r[2]), i = html.indexOf("</section>"); html = i > 0 ? html.slice(0, i + 10) + x.top + html.slice(i + 10) + x.bottom : x.top + html + x.bottom; } }
     else html = viewHome();
   } catch (e) { console.error(e); html = `<div class="card">Erreur : ${esc(e.message)} <a href="#/">Accueil</a></div>`; }
   $("#app").innerHTML = window.pkFix ? pkFix(html) : html; $("#title").textContent = title; document.title = title + " · Pathologies";
@@ -521,6 +576,7 @@ document.addEventListener("click", e => {
   else if (a === "kReset") { delete KQ[b.dataset.t]; render(); }
   else if (a === "qnext") { QZ.i++; render(); }
   else if (a === "qagain") { QZ.items.forEach(x => { delete x._done; delete x._opts; }); QZ.i = 0; QZ.ok = 0; render(); }
+  else if (a === "qatlas") startQuiz("QCM : " + APB[id].nom, qcmOfAtlas(id), location.hash);
   else if (a === "qfiche") startQuiz("QCM : " + fTitle(id), qcmOfFiche(id), location.hash);
   else if (a === "qtest") startQuiz("QCM : " + TESTS[id].nom, qcmOfTest(id), location.hash);
   else if (a === "qstr") startQuiz("QCM : " + STR[id].nom, qcmOfStructure(id), location.hash);

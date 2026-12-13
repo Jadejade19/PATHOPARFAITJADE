@@ -86,7 +86,7 @@
     if (!r) return "";
     const mc = /^(mdoc|cours):([A-Za-z0-9]+)(?: p(\d+))?$/.exec(r);
     if (mc) { const nm = (A.docsCours || {})[mc[1] + ":" + mc[2]] || mc[2]; const pg = mc[3] && !(mc[3] === "1" && /\.docx?$/i.test(nm)) ? ` p. ${mc[3]}` : "";
-      return mc[1] === "mdoc" ? `<a href="#/mdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📗 ${esc(nm)}${pg}</a>` : `📄 ${esc(nm)}${pg} <span class="atl-f">(cours)</span>`; }
+      return mc[1] === "mdoc" ? `<a href="#/mdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📗 ${esc(nm)}${pg}</a>` : `<a href="#/cdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📄 ${esc(nm)}${pg}</a>`; }
     let m = /^(msp|ortho|ortho-ch|fp|msp-cas|ortho-cas|ortho-q|ortho-a|ortho-t):([^#§]+)(?:[#§](.*))?$/.exec(r);
     if (!m) return esc(r);
     const [, k, i, a] = m, F = AP().FBYID || {};
@@ -183,7 +183,7 @@
     const cas = (p.casL || []).map(c => `<a class="mrow" href="${casHref(c)}">🧑‍⚕️ ${esc(casTitle(c))}<span class="go">›</span></a>`).join("");
     const other = [...(p.autresRefs || []).map(r => `<li>${refLink(r)}</li>`), ...(p.docs || []).map(k => `<li>${srcLine([k])}</li>`)].join("");
     const crs = {}; for (const k of MG.concat(TF)) for (const o of p[k] || []) for (const r of [o.r, ...(o.rs || [])]) { if (!r || !/^(mdoc|cours):/.test(r)) continue; const d = r.replace(/ p\d+$/, ""); (crs[d] = crs[d] || new Set()).add(r); }
-    const coursL = Object.entries(crs).sort((a, b) => b[1].size - a[1].size).map(([d, s]) => `<li>${refLink(d)} <span class="small">· ${[...s].map(x => (/ p(\d+)$/.exec(x) || [])[1]).filter(Boolean).sort((a, b) => a - b).map(n => d.startsWith("mdoc:") ? `<a href="#/mdoc/${esc(d.slice(5))}/${n}">p. ${n}</a>` : "p. " + n).join(", ")}</span></li>`).join("");
+    const coursL = Object.entries(crs).sort((a, b) => b[1].size - a[1].size).map(([d, s]) => `<li>${refLink(d)} <span class="small">· ${[...s].map(x => (/ p(\d+)$/.exec(x) || [])[1]).filter(Boolean).sort((a, b) => a - b).map(n => `<a href="#/${d.startsWith("mdoc:") ? "mdoc" : "cdoc"}/${esc(d.slice(d.indexOf(":") + 1))}/${n}">p. ${n}</a>`).join(", ")}</span></li>`).join("");
     const casC = (p.casCours || []).map(o => `<li>${esc(o.t)}<div class="atl-ref">📚 ${refLink(o.r)}</div></li>`).join("");
     const F = (k, t, o) => p[k] && p[k].length ? fold(t, items(p[k], o), p[k].length) : "";
     const html = `${tabs("p")}<a class="mback" href="#/atlas">‹ Atlas</a><section class="card"><h2>${esc(p.nom)}</h2>

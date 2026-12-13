@@ -29,8 +29,11 @@
   const desc = (id, K) => { const out = new Set([id]); const st = [id]; while (st.length) for (const k of K[st.pop()] || []) if (!out.has(k)) { out.add(k); st.push(k); } return out; };
   const ZN = Object.fromEntries(A.zones.map(z => [z.id, z.nom])), SPN = Object.fromEntries(A.specialites.map(z => [z.id, z.nom]));
   const CLU = Object.fromEntries(A.clusters.map(c => [c.id, c]));
+  const TF = ["definition", "epidemiologie", "causes_facteurs_risque", "mecanisme", "symptomes", "aggravants", "soulageants", "horaire_evolution", "drapeaux", "examens_complementaires", "diagnostic_differentiel", "complications"];
+  const MG = ["bilan", "objectifs", "traitement_kine", "exercices", "protocole_delais", "criteres_progression", "precautions_ci", "education", "traitement_medical", "pronostic"];
   const RQ = Object.fromEntries((A.remarques || []).map(r => [r.id, r]));
   const RQT = { contradiction: "🔀 Contradiction entre sources", a_verifier: "❓ À vérifier", remarque_appli: "⚠️ Erreur ou contradiction signalée dans tes applis", remarque_info: "📝 Remarque de tes applis" };
+  const RQO = { cours: "Repéré en lisant tes fichiers de cours (13/12/2026)" };
   const isErr = r => r && (r.type !== "remarque_appli" || r.err);
   const rqType = r => r.type === "remarque_appli" && !r.err ? "remarque_info" : r.type;
   function remCard(r, showP) {
@@ -38,7 +41,7 @@
     return `<div class="atl-rq atl-rq-${r.type}"><b>${RQT[rqType(r)] || "⚠️"}</b>${showP ? ` · <a href="${pH(r.pid)}">${esc((PB[r.pid] || {}).nom || r.pid)}</a>` : ""}<br><b>${esc(r.titre)}</b>
       ${(r.citations || []).map(c => `<blockquote class="atl-cit">« ${esc(c.texte)} »<div class="atl-ref">📚 ${refLink(c.ref)}</div></blockquote>`).join("")}
       ${r.commentaire ? `<p>${esc(r.commentaire)}</p>` : ""}${r.src ? `<div class="atl-ref">📚 ${srcLine([(r.origine === "ortho" ? "ortho:" : "msp:") + r.src])}${r.groupe ? " · " + esc(r.groupe) : ""}</div>` : ""}
-      ${r.origine === "atlas" ? `<div class="atl-ref">Repéré en croisant tes fiches pour l'atlas (12/12/2026)${r.type === "a_verifier" ? " ; avis à confirmer avec ton prof ou une référence" : ""}.</div>` : ""}</div>`;
+      ${r.origine === "cours" ? `<div class="atl-ref">${RQO.cours}${r.type === "a_verifier" ? " ; avis à confirmer avec ton prof ou une référence" : ""}.</div>` : ""}${r.origine === "atlas" ? `<div class="atl-ref">Repéré en croisant tes fiches pour l'atlas (12/12/2026)${r.type === "a_verifier" ? " ; avis à confirmer avec ton prof ou une référence" : ""}.</div>` : ""}</div>`;
   }
   function viewRem(mode) {
     const ALL = A.remarques || [], tout = mode === "tout";
@@ -81,6 +84,9 @@
   const zchips = p => p._z.map(z => tag((z.niveau === "irradiation" ? "↯ " : z.niveau === "possible" ? "~ " : "") + (ZN[z.zone] || z.zone), "z atl-" + z.niveau)).join(" ");
   function refLink(r) {
     if (!r) return "";
+    const mc = /^(mdoc|cours):([A-Za-z0-9]+)(?: p(\d+))?$/.exec(r);
+    if (mc) { const nm = (A.docsCours || {})[mc[1] + ":" + mc[2]] || mc[2]; const pg = mc[3] && !(mc[3] === "1" && /\.docx?$/i.test(nm)) ? ` p. ${mc[3]}` : "";
+      return mc[1] === "mdoc" ? `<a href="#/mdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📗 ${esc(nm)}${pg}</a>` : `📄 ${esc(nm)}${pg} <span class="atl-f">(cours)</span>`; }
     let m = /^(msp|ortho|ortho-ch|fp|msp-cas|ortho-cas|ortho-q|ortho-a|ortho-t):([^#§]+)(?:[#§](.*))?$/.exec(r);
     if (!m) return esc(r);
     const [, k, i, a] = m, F = AP().FBYID || {};
@@ -101,8 +107,8 @@
   const casHref = c => c[0] === "msp" ? `#/cas/${encodeURIComponent(c[1])}/${encodeURIComponent(c[2])}` : fH(c[1]);
   const FREQ = { classique: "classique", souvent: "souvent", parfois: "parfois", rare: "rare", absent: "absent" };
   function items(list, opt = {}) {
-    return `<ul class="atl-ul">${list.map(o => `<li>${opt.plus && o.plus ? "⭐ " : ""}${esc(o.t)}${o.freq && FREQ[o.freq] ? ` ${tag(FREQ[o.freq], "atl-freq atl-" + o.freq)}` : ""}${o.ids && opt.ids ? ` <span class="atl-ids">${o.ids.map(i => { const s = (opt.ids === "f" ? FAC : SYM)[i]; return s ? `<a class="atl-mini" href="#/atlas/${opt.ids === "f" ? "fac" : "sym"}/${encodeURIComponent(i)}">${esc(s.libelle)}</a>` : ""; }).join(" ")}</span>` : ""}
-      <div class="atl-ref">📚 ${refLink(o.r)}${o.pg ? ` · <a href="#/doc/${esc(o.pg[0])}/${esc(o.pg[1])}">🖼️ diapo p. ${esc(o.pg[1])}</a>` : ""}${o.s ? " · " + srcLine(o.s) : ""}</div></li>`).join("")}</ul>`;
+    return `<ul class="atl-ul">${list.map(o => `<li>${opt.plus && o.plus ? "⭐ " : ""}${o.fo ? `<span class="tag atl-fo">${esc(o.fo)}</span> ` : ""}${esc(o.t)}${o.freq && FREQ[o.freq] ? ` ${tag(FREQ[o.freq], "atl-freq atl-" + o.freq)}` : ""}${o.ids && opt.ids ? ` <span class="atl-ids">${o.ids.map(i => { const s = (opt.ids === "f" ? FAC : SYM)[i]; return s ? `<a class="atl-mini" href="#/atlas/${opt.ids === "f" ? "fac" : "sym"}/${encodeURIComponent(i)}">${esc(s.libelle)}</a>` : ""; }).join(" ")}</span>` : ""}
+      <div class="atl-ref">📚 ${refLink(o.r)}${(o.rs || []).map(x => " · " + refLink(x)).join("")}${o.pg ? ` · <a href="#/doc/${esc(o.pg[0])}/${esc(o.pg[1])}">🖼️ diapo p. ${esc(o.pg[1])}</a>` : ""}${o.s ? " · " + srcLine(o.s) : ""}</div></li>`).join("")}</ul>`;
   }
   const fold = (title, html, n, open) => html ? `<details class="card fold atl-fold"${open ? " open" : ""}><summary>${title}${n != null ? ` <span class="small">(${n})</span>` : ""}</summary>${html}</details>` : "";
   const pathRow = (p, extra = "") => `<a class="mrow atl-row" href="${pH(p.id)}"><b>${esc(p.nom)}</b> ${p.statut === "mentionnee" ? tag("mentionnée", "atl-ment") : ""}<span class="small"> ${zchips(p)} · ${p.specialites.map(s => SPN[s]).join(", ")} · 📏 ${Math.round(p.taille / 100) / 10} k · 👁 ${revs(p)} · 🧑‍⚕️ ${p.nCas}${extra}</span><span class="go">›</span></a>`;
@@ -120,7 +126,7 @@
     if (ST.statut === "fiche") L = L.filter(p => p.statut !== "mentionnee"); else if (ST.statut === "ment") L = L.filter(p => p.statut === "mentionnee");
     if (ST.fac) { const D = desc(ST.fac, FKIDS); L = L.filter(p => Object.entries(p._f).some(([i, v]) => D.has(i) && (!ST.facPlus || v.plus))); }
     if (ST.q) { const w = norm(ST.q).split(/\s+/).filter(Boolean); L = L.filter(p => w.every(x => p._n.includes(x))); }
-    const S = { alpha: (a, b) => norm(a.nom).localeCompare(norm(b.nom)), taille: (a, b) => b.taille - a.taille, revs: (a, b) => revs(b) - revs(a), cas: (a, b) => b.nCas - a.nCas, fiches: (a, b) => b.nFiches - a.nFiches, zones: (a, b) => zl(b).length - zl(a).length, peu: (a, b) => revs(a) - revs(b) }[ST.tri];
+    const S = { alpha: (a, b) => norm(a.nom).localeCompare(norm(b.nom)), taille: (a, b) => b.taille - a.taille, revs: (a, b) => revs(b) - revs(a), cas: (a, b) => b.nCas - a.nCas, fiches: (a, b) => b.nFiches - a.nFiches, cours: (a, b) => (b.nCours || 0) - (a.nCours || 0), zones: (a, b) => zl(b).length - zl(a).length, peu: (a, b) => revs(a) - revs(b) }[ST.tri];
     return L.sort(S || undefined);
   }
   const famOptions = () => { const out = []; const walk = (id, d) => { const f = FAM[id]; out.push(`<option value="${f.id}" ${ST.fam === f.id ? "selected" : ""}>${"  ".repeat(d)}${d ? "└ " : ""}${esc(f.nom)}</option>`); for (const k of KIDS[id] || []) if (FAM[k]) walk(k, d + 1); }; A.familles.filter(f => !f.parent_id).forEach(f => walk(f.id, 0)); return out.join(""); };
@@ -149,7 +155,7 @@
       <div class="atl-line">Facteur : <select data-atls="fac"><option value="">Aucun</option>${facOptions()}</select>
         <label><input type="checkbox" data-atlc="facPlus" ${ST.facPlus ? "checked" : ""}> seulement « le plus douloureux / surtout »</label></div>
       <div class="atl-line">Contenu : ${sel("statut", [["", "toutes"], ["fiche", "avec fiche, chapitre ou section"], ["ment", "seulement mentionnées"]])}
-        Tri : ${sel("tri", [["alpha", "alphabétique"], ["taille", "quantité d'infos"], ["revs", "les plus revues"], ["peu", "les moins revues"], ["cas", "nombre de cas cliniques"], ["fiches", "nombre de fiches"], ["zones", "nombre de zones"]])}
+        Tri : ${sel("tri", [["alpha", "alphabétique"], ["taille", "quantité d'infos"], ["revs", "les plus revues"], ["peu", "les moins revues"], ["cas", "nombre de cas cliniques"], ["fiches", "nombre de fiches"], ["cours", "nombre de fichiers de cours"], ["zones", "nombre de zones"]])}
         Regrouper : ${sel("grp", [["", "non"], ["zone", "par zone"], ["spec", "par spécialité"], ["fam", "par grande famille"]])}</div>
       <div class="actions"><button class="sm" data-atl="reset">Effacer les filtres</button></div>
       <p class="small">Légende des zones : sans signe = siège de la lésion · ~ = peut aussi toucher cette zone · ↯ = douleur irradiée. 📏 quantité d'infos (milliers de caractères) · 👁 nombre de fois revue (fiches + atlas) · 🧑‍⚕️ cas cliniques liés.</p></section>
@@ -168,7 +174,7 @@
       ${kids.length ? `<p>👶 Formes / enfants : ${kids.map(x => `<a href="${pH(x)}">${esc(PB[x].nom)}</a>`).join(" · ")}</p>` : ""}
       ${(p.groupes || []).length ? `<p>🔗 Appartient aussi à : ${p.groupes.map(g => `<a href="#/atlas/arbre/${g}">${esc((FAM[g] || {}).nom || g)}</a>`).join(" · ")}</p>` : ""}`;
     const fiches = (p.fiches || []).map(f => `<a class="mrow" href="${fH(f)}">${f.startsWith("fp:") ? "✨" : f.startsWith("msp:") ? "📗" : "📘"} ${esc(fT(f))}${(p.ancres || {})[f] ? ` <span class="small">› ${p.ancres[f].map(esc).join(", ")}</span>` : ""}<span class="go">›</span></a>`).join("");
-    const tests = (p.tests || []).map(t => `<li>${t.tid ? `<a href="#/t/${t.tid}"><b>${esc(t.nom)}</b></a>` : `<b>${esc(t.nom)}</b>`}${t.res ? " : " + esc(t.res) : ""}<div class="atl-ref">📚 ${refLink(t.r)}</div></li>`).join("");
+    const tests = (p.tests || []).map(t => `<li>${t.fo ? `<span class="tag atl-fo">${esc(t.fo)}</span> ` : ""}${t.tid ? `<a href="#/t/${t.tid}"><b>${esc(t.nom)}</b></a>` : `<b>${esc(t.nom)}</b>`}${t.res ? " : " + esc(t.res) : ""}<div class="atl-ref">📚 ${refLink(t.r)}</div></li>`).join("");
     const clus = (p.clusters || []).map(c => clusterCard(CLU[c])).join("");
     const pro = (p.proches || []).map(o => `<li>${o.id ? `<a href="${pH(o.id)}">${esc(o.nom)}</a>` : esc(o.nom)} ${o.lien ? tag(o.lien, "atl-lien") : ""}${o.r ? `<div class="atl-ref">📚 ${refLink(o.r)}</div>` : ""}</li>`).join("");
     const ment = (p.mentions || []).map(o => `<li>« ${esc(o.x || "…")} »<div class="atl-ref">📚 ${refLink(o.r)}${o.p ? ` · <a href="#/doc/${esc(o.doc)}/${esc(o.p)}">🖼️ diapo p. ${esc(o.p)}</a>` : ""}</div></li>`).join("");
@@ -176,11 +182,14 @@
     const rq = rqE.map(r => remCard(r, false)).join("") + (rqI.length ? fold(`📝 Autres remarques (${rqI.length})`, rqI.map(r => remCard(r, false)).join(""), null) : "");
     const cas = (p.casL || []).map(c => `<a class="mrow" href="${casHref(c)}">🧑‍⚕️ ${esc(casTitle(c))}<span class="go">›</span></a>`).join("");
     const other = [...(p.autresRefs || []).map(r => `<li>${refLink(r)}</li>`), ...(p.docs || []).map(k => `<li>${srcLine([k])}</li>`)].join("");
+    const crs = {}; for (const k of MG.concat(TF)) for (const o of p[k] || []) for (const r of [o.r, ...(o.rs || [])]) { if (!r || !/^(mdoc|cours):/.test(r)) continue; const d = r.replace(/ p\d+$/, ""); (crs[d] = crs[d] || new Set()).add(r); }
+    const coursL = Object.entries(crs).sort((a, b) => b[1].size - a[1].size).map(([d, s]) => `<li>${refLink(d)} <span class="small">· ${[...s].map(x => (/ p(\d+)$/.exec(x) || [])[1]).filter(Boolean).sort((a, b) => a - b).map(n => d.startsWith("mdoc:") ? `<a href="#/mdoc/${esc(d.slice(5))}/${n}">p. ${n}</a>` : "p. " + n).join(", ")}</span></li>`).join("");
+    const casC = (p.casCours || []).map(o => `<li>${esc(o.t)}<div class="atl-ref">📚 ${refLink(o.r)}</div></li>`).join("");
     const F = (k, t, o) => p[k] && p[k].length ? fold(t, items(p[k], o), p[k].length) : "";
     const html = `${tabs("p")}<a class="mback" href="#/atlas">‹ Atlas</a><section class="card"><h2>${esc(p.nom)}</h2>
       ${p.synonymes.length ? `<p class="small">Aussi appelé : ${p.synonymes.map(esc).join(" · ")}</p>` : ""}
       <p>${zchips(p)}</p><p>${p.specialites.map(s => tag(SPN[s])).join(" ")} ${p.statut === "mentionnee" ? tag("seulement mentionnée dans tes cours", "atl-ment") : ""}</p>
-      <p class="small">📏 ${p.taille} caractères d'infos · ⚠️ ${rqE.length} erreur(s)/contradiction(s) · 📝 ${rqI.length} autre(s) remarque(s) · 👁 revue ${revs(p)} fois · 🧑‍⚕️ ${p.nCas} cas · 📄 ${p.nFiches} fiche(s)</p>
+      <p class="small">📏 ${p.taille} caractères d'infos · ⚠️ ${rqE.length} erreur(s)/contradiction(s) · 📝 ${rqI.length} autre(s) remarque(s) · 👁 revue ${revs(p)} fois · 🧑‍⚕️ ${p.nCas} cas · 📄 ${p.nFiches} fiche(s) · 📗 ${p.nCours || 0} fichier(s) de cours</p>
       ${famHtml}</section>
       ${fold("📄 Fiches où elle est traitée", fiches, (p.fiches || []).length, true)}
       ${F("definition", "📖 Définition")}${F("epidemiologie", "👥 Épidémiologie (qui, quel âge, quelle fréquence)")}
@@ -191,10 +200,17 @@
       ${F("drapeaux", "🚩 Drapeaux")}
       ${fold("🧪 Tests", tests ? `<ul class="atl-ul">${tests}</ul>` : "", (p.tests || []).length)}
       ${fold("🧩 Clusters et algorithmes", clus, (p.clusters || []).length, !!clus)}
+      ${F("bilan", "📋 Bilan kiné (échelles, questionnaires, points à évaluer)")}
       ${F("examens_complementaires", "🩻 Examens complémentaires")}${F("diagnostic_differentiel", "🔀 Diagnostic différentiel")}${F("complications", "💥 Complications")}
+      ${MG.slice(1).some(k => (p[k] || []).length) ? `<h3 class="atl-h3">🎯 Prise en charge</h3>` : ""}
+      ${F("objectifs", "🎯 Objectifs")}${F("traitement_kine", "🙌 Traitement kiné")}${F("exercices", "🏋️ Exercices et dosage")}
+      ${F("protocole_delais", "📅 Protocole et délais")}${F("criteres_progression", "✅ Critères de progression et de reprise")}
+      ${F("precautions_ci", "⛔ Précautions et contre-indications")}${F("education", "🗣️ Éducation et conseils")}
+      ${F("traitement_medical", "💊 Traitement médical et chirurgical")}${F("pronostic", "🔮 Pronostic")}
       ${fold("🧭 Pathologies proches (liens)", pro ? `<ul class="atl-ul">${pro}</ul>` : "", (p.proches || []).length)}
       ${fold("💬 Où elle est mentionnée", ment ? `<ul class="atl-ul">${ment}</ul>` : "", (p.mentions || []).length)}
-      ${fold("🧑‍⚕️ Cas cliniques", cas, (p.casL || []).length)}
+      ${fold("🧑‍⚕️ Cas cliniques", cas + (casC ? `<h4>Dans tes cours, rapports et comptes rendus</h4><ul class="atl-ul">${casC}</ul>` : ""), (p.casL || []).length + (p.casCours || []).length)}
+      ${fold("📗 Fichiers de cours où on en parle", coursL ? `<ul class="atl-ul">${coursL}</ul>` : "", Object.keys(crs).length)}
       ${fold("📚 Autres sources à consulter", other ? `<ul class="atl-ul">${other}</ul>` : "", null)}`;
     return { title: p.nom, html };
   }
@@ -333,7 +349,7 @@
   });
 
   // ---------- style ----------
-  const css = `.atl-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.atl-tabs a{padding:6px 10px;border-radius:999px;background:#eef3f7;text-decoration:none;font-weight:700;font-size:.9em}.atl-tabs a.on{background:#2a7f8f;color:#fff}
+  const css = `.atl-h3{margin:14px 4px 4px;font-size:1.05em}.atl-fo{background:#f3e8ff;color:#5b2a86}.atl-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.atl-tabs a{padding:6px 10px;border-radius:999px;background:#eef3f7;text-decoration:none;font-weight:700;font-size:.9em}.atl-tabs a.on{background:#2a7f8f;color:#fff}
 .atl-chips{display:flex;flex-wrap:wrap;gap:6px}.atl-chip{border:1px solid #cdd8e0;background:#fff;border-radius:999px;padding:4px 10px;font-size:.88em;cursor:pointer}.atl-chip.on{background:#2a7f8f;color:#fff;border-color:#2a7f8f}
 .atl-x{border:0;background:transparent;color:inherit;cursor:pointer}.atl-line{margin:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.atl-q{width:100%;box-sizing:border-box;padding:9px 12px;border-radius:10px;border:1px solid #cdd8e0;font-size:1em}
 .atl-ul{padding-left:18px}.atl-ul li{margin:6px 0}.atl-ref{font-size:.78em;opacity:.75;margin-top:2px}.atl-f{opacity:.7}.atl-mini{font-size:.8em;border:1px solid #cdd8e0;border-radius:8px;padding:2px 6px;background:#f7fafc;margin:2px;cursor:pointer;text-decoration:none;display:inline-block}

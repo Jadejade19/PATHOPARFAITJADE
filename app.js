@@ -229,7 +229,7 @@ if (ART && window.KIDS_NEW && AP.length) {
 }
 const PG = (window.PPAGES || { p: {}, docs: {} });
 const maskName = (t, p) => { let x = t; [p.nom, ...(p.synonymes || [])].filter(n => n && n.length > 3).forEach(n => { x = x.replace(new RegExp(accRx(norm(n)), "gi"), "…"); }); return x; };
-const AQF = [["definition", "Définition"], ["epidemiologie", "Épidémiologie"], ["causes_facteurs_risque", "Causes / facteurs de risque"], ["mecanisme", "Mécanisme"], ["symptomes", "Symptômes"], ["aggravants", "Ce qui aggrave"], ["soulageants", "Ce qui soulage"], ["drapeaux", "Drapeaux"], ["examens_complementaires", "Examens complémentaires"], ["complications", "Complications"], ["diagnostic_differentiel", "Diagnostic différentiel"]];
+const AQF = [["definition", "Définition"], ["epidemiologie", "Épidémiologie"], ["causes_facteurs_risque", "Causes / facteurs de risque"], ["mecanisme", "Mécanisme"], ["symptomes", "Symptômes"], ["aggravants", "Ce qui aggrave"], ["soulageants", "Ce qui soulage"], ["drapeaux", "Drapeaux"], ["examens_complementaires", "Examens complémentaires"], ["complications", "Complications"], ["diagnostic_differentiel", "Diagnostic différentiel"], ["horaire_evolution", "Horaire / évolution"], ["bilan", "Bilan kiné"], ["objectifs", "Objectifs de prise en charge"], ["traitement_kine", "Traitement kiné"], ["exercices", "Exercices et dosage"], ["protocole_delais", "Protocole et délais"], ["criteres_progression", "Critères de progression / reprise"], ["precautions_ci", "Précautions / contre-indications"], ["education", "Éducation du patient"], ["traitement_medical", "Traitement médical"], ["pronostic", "Pronostic"]];
 function voisins(p, n) {
   const z = new Set((p.zones || []).map(x => x.zone)), fam = p.parent_id;
   const sc = q => (q.parent_id === fam ? 3 : 0) + (q.zones || []).filter(x => z.has(x.zone)).length;
@@ -266,6 +266,58 @@ function atlasExtras(id) {
   return { top, bottom: pagesHtml(id) };
 }
 
+// ---------- Tests cités dans l'atlas : chaque test devient cliquable ----------
+// soit il mène à la fiche test existante (appli MSP / ortho), soit à une fiche test construite à partir de tes cours (#/t/x-…)
+const tN = s => norm(s).replace(/[^a-z0-9]+/g, " ").trim();
+const slugT = s => "x-" + tN(s).replace(/ /g, "-").slice(0, 70);
+const TIDX = []; for (const [k, t] of Object.entries(TESTS)) [t.nom, ...(t.pats || [])].forEach(x => { const n = tN(x); if (n.length >= 3) TIDX.push([n, k]); });
+TIDX.sort((a, b) => b[0].length - a[0].length);
+const tFind = s => { const n = " " + tN(s) + " "; const h = TIDX.find(([x]) => n.includes(" " + x + " ")); return h ? h[1] : null; };
+const tParts = s => String(s).replace(/\(.*?\)/g, " ").split(/\s*(?:[\/,;+]|\bet\b|→)\s*/).map(x => x.trim()).filter(x => x.length >= 2);
+const XT = {};
+function xtAdd(nom, ref) {
+  const parts = tParts(nom), one = parts.length <= 1 ? tFind(nom) : null;
+  if (one) return one;
+  const k = slugT(nom), X = XT[k] = XT[k] || { id: k, nom, refs: [], comp: [] };
+  if (!X.comp.length) X.comp = [...new Set(parts.map(tFind).filter(Boolean))];
+  if (X.nom === X.nom.toUpperCase() && nom !== nom.toUpperCase()) X.nom = nom;
+  if (ref) X.refs.push(ref);
+  return k;
+}
+for (const p of AP) (p.tests || []).forEach(t => { if (!t.nom) return; if (t.tid && TESTS[t.tid]) return; t.tid = xtAdd(t.nom, { p: p.id, res: t.res || "", r: t.r || "", pg: t.pg }); });
+if (A && A.clusters) for (const c of A.clusters) { c.testIds = c.testIds || []; (c.tests || []).forEach((t, i) => { if (!c.testIds[i] || !TESTS[c.testIds[i]]) c.testIds[i] = xtAdd(t, { c: c.id, res: c.nom }); }); }
+const XTL = Object.values(XT).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+const xtRef = r => { if (!r) return ""; const m = /^(msp|ortho|ortho-ch|msp-cas|ortho-cas):([^#§]+)(?:[#§](.*))?$/.exec(r); if (!m) return esc(r);
+  const id = m[1] === "ortho-ch" ? "orthoch:" + m[2] : m[1] === "ortho-cas" ? "orthocas:" + m[2] : m[1] + ":" + m[2];
+  if (m[1] === "msp-cas") { for (const p of AP) { const c = (p.casL || []).find(x => x[2] === m[2]); if (c) return `<a href="#/cas/${esc(c[1])}/${esc(m[2])}">cas clinique MSP</a>`; } }
+  return FBYID[id] ? `<a href="${fHref(id)}">${ICO[FBYID[id].app] || ""} ${esc(FBYID[id].titre)}</a>${m[3] ? " › " + esc(m[3]) : ""}` : esc(r); };
+function qcmOfXT(k) {
+  const X = XT[k], out = [], pats = X.refs.filter((r, i, L) => r.p && APB[r.p] && L.findIndex(z => z.p === r.p) === i);
+  pats.forEach((r, i) => { const p = APB[r.p], d = voisins(p, 6).filter(q => !pats.some(z => z.p === q.id)).slice(0, 3);
+    if (d.length === 3) out.push({ id: `xt:${k}:p:${i}`, q: `Dans tes cours, le test <b>${esc(X.nom)}</b> est cité pour quelle pathologie ?`, a: [esc(p.nom)], d: d.map(q => esc(q.nom)), expl: r.res ? esc(r.res) : "", fid: "atlas:" + p.id }); });
+  const others = shuffle(XTL.filter(o => o.id !== k && o.refs.some(r => r.res && r.p)));
+  pats.filter(r => r.res && r.res.length > 15).forEach((r, i) => { const d = others.slice(i * 3, i * 3 + 3).map(o => esc(o.nom)); if (d.length === 3) out.push({ id: `xt:${k}:res:${i}`, q: `Quel test correspond à : « ${esc(maskName(r.res, { nom: X.nom, synonymes: [] }))} » ?`, a: [esc(X.nom)], d }); });
+  X.comp.forEach(c => out.push(...qcmOfTest(c)));
+  return out;
+}
+function viewXTest(k) {
+  const X = XT[k]; vu("t:" + k);
+  const pg = ((PG.x || {})[k] || []), od = [...new Set(X.refs.filter(r => r.pg).map(r => r.pg.join("/")))].map(s => s.split("/"));
+  const nq = qcmOfXT(k).length, yt = "https://www.youtube.com/results?search_query=" + encodeURIComponent(X.nom.replace(/\(.*?\)/g, "") + " test kiné");
+  let h = `${back("#/", "Accueil")}<section class="card"><h2>🧪 ${esc(X.nom)}</h2><p class="small">Fiche construite à partir de tes cours (ce test n'avait pas de fiche dans tes applis MSP / ortho). Chaque ligne garde sa source.</p>
+    <div class="actions">${nq ? `<button data-act="qxt" data-id="${esc(k)}">✅ QCM sur ce test (${nq})</button>` : ""}<a class="btn" href="${yt}" target="_blank" rel="noopener">▶ Rechercher la vidéo</a></div></section>`;
+  if (X.comp.length) h += `<section class="card"><h3>🔗 Fiches test de tes applis (avec dessins du cabinet, photos, vidéo)</h3>${X.comp.map(c => `<a class="mrow" href="#/t/${c}">🧪 ${esc(TESTS[c].nom)}<span class="go">›</span></a>`).join("")}</section>`;
+  const byP = X.refs.filter(r => r.p && APB[r.p]);
+  if (byP.length) h += `<section class="card"><h3>📝 Ce que disent tes cours (${byP.length})</h3><ul>${byP.map(r => `<li><a href="#/atlas/p/${esc(r.p)}"><b>${esc(APB[r.p].nom)}</b></a>${r.res ? " : " + esc(r.res) : ""}<div class="small">📚 ${xtRef(r.r)}${r.pg ? ` · <a href="#/doc/${esc(r.pg[0])}/${esc(r.pg[1])}">🖼️ diapo p. ${esc(r.pg[1])}</a>` : ""}</div></li>`).join("")}</ul></section>`;
+  const cl = X.refs.filter(r => r.c); if (cl.length) h += `<section class="card"><h3>🧩 Clusters et algorithmes où il apparaît</h3>${cl.map(r => `<a class="mrow" href="#/atlas/clusters">${esc(r.res)}<span class="go">›</span></a>`).join("")}</section>`;
+  if (pg.length || od.length) h += `<details class="card fold"><summary>🖼️ Pages de tes cours où il est cité (${pg.length + od.length})</summary><p class="small">Touche une page pour l'ouvrir dans le cours complet. Vérifie sur la page : la recherche se fait sur le nom du test.</p>
+    ${od.map(([d, p]) => `<figure class="mfig"><a href="#/doc/${d}/${p}"><img loading="lazy" src="oc-${d}-p${String(p).padStart(3, "0")}.webp" alt="Diapo ${p}"></a><figcaption>📘 ${esc(((window.ORTHOCOURS || {}).docs || {})[d]?.t || "Cours ortho")} · diapo ${p}</figcaption></figure>`).join("")}
+    ${pg.map(([d, p, x]) => `<figure class="mfig"><a href="#/mdoc/${d}/${p}"><img loading="lazy" src="cours/${d}/p${String(p).padStart(3, "0")}.webp" alt="Page ${p}"></a><figcaption>📗 ${esc(PG.docs[d] || "Cours MSP")} · page ${p}<br><span class="small">« ${esc(x)} »</span></figcaption></figure>`).join("")}</details>`;
+  const ws = tParts(X.nom).map(tN).filter(w => w.length >= 4);
+  const rem = ws.length ? REM.filter(r => ws.some(w => tN(r.t + " " + r.txt).includes(w))).slice(0, 10) : [];
+  return h + remHtml(rem);
+}
+
 // ---------- Vues ----------
 const back = (h, l) => `<a class="mback" href="${h}">‹ ${esc(l)}</a>`;
 const chips = (L2, cls = "") => L2.map(x => `<span class="tag ${cls}">${esc(x)}</span>`).join(" ");
@@ -295,7 +347,7 @@ function viewHome() {
     <details class="sub"><summary>Par groupe</summary>${grouped("groupes", g => GROUPES[g] || g)}</details>
     <details class="sub"><summary>Par zone du corps</summary>${grouped("zones", z => ZONES[z] || z)}</details>
   </details>
-  <details class="card fold"><summary>🧪 Tests et bilans (${tl.length})</summary>${testGroups(tl)}</details>
+  <details class="card fold"><summary>🧪 Tests et bilans (${tl.length + XTL.length})</summary>${testGroups(tl)}${XTL.length ? `<details class="sub"><summary>Autres tests cités dans tes cours <span class="small">(${XTL.length})</span></summary>${XTL.map(t => `<a class="mrow" href="#/t/${t.id}">${esc(t.nom)} <span class="small">· ${t.refs.filter(r => r.p).length} pathologie(s)</span><span class="go">›</span></a>`).join("")}</details>` : ""}</details>
   <details class="card fold"><summary>🛠️ Techniques de traitement (${Object.values(TESTS).length - tl.length})</summary>${Object.values(TESTS).filter(t => t.id.startsWith("tech-")).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/t/${t.id}">${esc(t.nom)}<span class="go">›</span></a>`).join("")}</details>
   <details class="card fold"><summary>🦴 Structures anatomiques reliées (${Object.values(STR).filter(s => s.fiches.length || s.tests.length).length})</summary>${strGroups()}</details>
   <details class="card fold"><summary>🌱 Terrains et notions transversales (${Object.keys(TERR).length})</summary>${Object.values(TERR).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/terrain/${t.id}">${esc(t.nom)} <span class="small">· ${t.fiches.length} fiches</span><span class="go">›</span></a>`).join("")}</details>
@@ -381,6 +433,7 @@ function cabinet(k) {
     ${S.tip ? `<p class="ktip">💡 ${esc(S.tip)}</p>` : ""}<p class="small">Dessins faits d'après tes cours ; la fiche complète et ses sources sont juste en dessous.</p></section>`;
 }
 function viewTest(k) {
+  if (!TESTS[k] && XT[k]) return viewXTest(k);
   const T = TESTS[k]; if (!T) return `<div class="card">Test inconnu. <a href="#/">Accueil</a></div>`;
   vu("t:" + k);
   let h = `${back("#/", "Accueil")}<section class="card"><h2>🧪 ${esc(T.nom)}</h2><p class="small">${T.variantes.length > 1 ? `Ce test est décrit dans ${T.variantes.length} sources : elles sont toutes affichées ci-dessous (compare-les, une remarque signale les contradictions connues).` : ""}</p><div class="actions"><button data-act="qtest" data-id="${k}">✅ QCM sur ce test</button></div></section>`;
@@ -530,7 +583,7 @@ function search(q) {
   const words = q.split(/\s+/);
   const hit = s => { const n = norm(s); return words.every(w => n.includes(w)); };
   const fl = FICHES.filter(f => hit(f.titre + " " + (f.court || ""))).slice(0, 15);
-  const tl = Object.values(TESTS).filter(t => hit(t.nom)).slice(0, 15);
+  const tl = [...Object.values(TESTS), ...XTL].filter(t => hit(t.nom)).slice(0, 15);
   const sl = Object.values(STR).filter(s => hit(s.nom)).slice(0, 15);
   const rl = Object.values(TERR).filter(t => hit(t.nom));
   const atl = A && window.ATLASV ? ATLASV.search(q) : "";
@@ -547,7 +600,7 @@ function render() {
   try {
     if (!window.LIENS) html = `<div class="card">Données manquantes : le fichier liens.js doit être à côté de index.html.</div>`;
     else if (r[0] === "f") { html = viewFiche(r.slice(1).join("/")); title = fTitle(r.slice(1).join("/")); }
-    else if (r[0] === "t") { html = viewTest(r[1]); title = (TESTS[r[1]] || {}).nom || "Test"; }
+    else if (r[0] === "t") { html = viewTest(r[1]); title = (TESTS[r[1]] || XT[r[1]] || {}).nom || "Test"; }
     else if (r[0] === "fiche") { const x = STRBYNAME[r[1]]; html = x ? viewStructure(x.id) : `<div class="card">Fiche introuvable.</div>`; title = r[1]; }
     else if (r[0] === "apage") { html = viewAPage(r[1]); title = "Cours d'anatomie"; }
     else if (r[0] === "mdoc") { html = viewMDoc(r[1], r[2]); title = "Cours MSP"; }
@@ -578,6 +631,7 @@ document.addEventListener("click", e => {
   else if (a === "qagain") { QZ.items.forEach(x => { delete x._done; delete x._opts; }); QZ.i = 0; QZ.ok = 0; render(); }
   else if (a === "qatlas") startQuiz("QCM : " + APB[id].nom, qcmOfAtlas(id), location.hash);
   else if (a === "qfiche") startQuiz("QCM : " + fTitle(id), qcmOfFiche(id), location.hash);
+  else if (a === "qxt") startQuiz("QCM : " + XT[id].nom, qcmOfXT(id), location.hash);
   else if (a === "qtest") startQuiz("QCM : " + TESTS[id].nom, qcmOfTest(id), location.hash);
   else if (a === "qstr") startQuiz("QCM : " + STR[id].nom, qcmOfStructure(id), location.hash);
   else if (a === "qmix") startQuiz("QCM au hasard", FICHES.flatMap(f => qcmOfFiche(f.id)), "#/");

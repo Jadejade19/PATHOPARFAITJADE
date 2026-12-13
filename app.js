@@ -254,10 +254,13 @@ function pagesHtml(id) {
   const p = APB[id], L2 = (PG.p[id] || []).slice(), seen = new Set(L2.map(x => x[0] + "/" + x[1]));
   const ortho = []; for (const k in p) if (Array.isArray(p[k])) p[k].forEach(l => { if (l && l.pg && !seen.has("o" + l.pg.join("/"))) { seen.add("o" + l.pg.join("/")); ortho.push(l.pg); } });
   (p.mentions || []).forEach(m => { if (m.doc && m.p && !seen.has("o" + m.doc + "/" + m.p)) { seen.add("o" + m.doc + "/" + m.p); ortho.push([m.doc, m.p]); } });
-  const n = L2.length + ortho.length; if (!n) return "";
+  const LC = (PG.c || {})[id] || [], CI = window.CCIDX || {};
+  const cdn = d => { const f = ((CI[d] || [])[1] || d).split("/"); return f[f.length - 1].replace(/\.[a-z]+$/i, ""); };
+  const cHtml = LC.length ? `<details class="sub"><summary>📄 Autres fichiers de cours (synthèses, annales, notes) : ${LC.length} passage(s)</summary>${LC.map(([d, pg, x]) => `<a class="mrow" href="#/cdoc/${d}/${pg}/${encodeURIComponent(x.split(" ").slice(1, 9).join(" "))}">📄 ${esc(cdn(d))}${(CI[d] || [])[2] > 1 ? " · p. " + pg : ""}<br><span class="small">« ${esc(x)} »</span><span class="go">›</span></a>`).join("")}</details>` : "";
+  const n = L2.length + ortho.length; if (!n && !LC.length) return "";
   const od = (d, pg) => { const D = (window.ORTHOCOURS && ORTHOCOURS.docs || {})[d] || {}; return `<figure class="mfig"><a href="#/doc/${d}/${pg}"><img loading="lazy" src="oc-${d}-p${String(pg).padStart(3, "0")}.webp" alt="Diapo ${pg}"></a><figcaption>📘 ${esc(D.t || "Cours ortho")} · diapo ${pg}</figcaption></figure>`; };
   const md = ([d, pg, x]) => `<figure class="mfig"><a href="#/mdoc/${d}/${pg}"><img loading="lazy" src="cours/${d}/p${String(pg).padStart(3, "0")}.webp" alt="Page ${pg}"></a><figcaption>📗 ${esc(PG.docs[d] || "Cours MSP")} · page ${pg}<br><span class="small">« ${esc(x)} »</span></figcaption></figure>`;
-  return `<details class="card fold"><summary>🖼️ Pages de tes cours où on en parle (${n})</summary><p class="small">Touche une page pour l'ouvrir dans le cours complet.</p>${ortho.map(([d, pg]) => od(d, pg)).join("")}${L2.map(md).join("")}</details>`;
+  return `<details class="card fold"><summary>🖼️ Pages de tes cours où on en parle (${n + LC.length})</summary><p class="small">Touche une page pour l'ouvrir dans le cours complet.</p>${ortho.map(([d, pg]) => od(d, pg)).join("")}${L2.map(md).join("")}${cHtml}</details>`;
 }
 function atlasExtras(id) {
   const p = APB[id]; if (!p) return { top: "", bottom: "" };
@@ -287,7 +290,9 @@ function xtAdd(nom, ref) {
 for (const p of AP) (p.tests || []).forEach(t => { if (!t.nom) return; if (t.tid && TESTS[t.tid]) return; t.tid = xtAdd(t.nom, { p: p.id, res: t.res || "", r: t.r || "", pg: t.pg }); });
 if (A && A.clusters) for (const c of A.clusters) { c.testIds = c.testIds || []; (c.tests || []).forEach((t, i) => { if (!c.testIds[i] || !TESTS[c.testIds[i]]) c.testIds[i] = xtAdd(t, { c: c.id, res: c.nom }); }); }
 const XTL = Object.values(XT).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
-const xtRef = r => { if (!r) return ""; const m = /^(msp|ortho|ortho-ch|msp-cas|ortho-cas):([^#§]+)(?:[#§](.*))?$/.exec(r); if (!m) return esc(r);
+const xtRef = r => { if (!r) return ""; const mc = /^(mdoc|cours):(\S+)(?:\s+p(\d+))?$/.exec(r);
+  if (mc) { const nm = ((A && A.docsCours) || {})[mc[1] + ":" + mc[2]] || ((L.docs || {})[mc[2]] || {}).t || mc[2], pn = mc[3] || 1;
+    return `<a href="#/${mc[1] === "mdoc" ? "mdoc" : "cdoc"}/${esc(mc[2])}/${pn}">📄 ${esc(String(nm).split("/").pop().replace(/\.[a-z]+$/i, ""))}${mc[3] ? " · p. " + pn : ""}</a>`; } const m = /^(msp|ortho|ortho-ch|msp-cas|ortho-cas):([^#§]+)(?:[#§](.*))?$/.exec(r); if (!m) return esc(r);
   const id = m[1] === "ortho-ch" ? "orthoch:" + m[2] : m[1] === "ortho-cas" ? "orthocas:" + m[2] : m[1] + ":" + m[2];
   if (m[1] === "msp-cas") { for (const p of AP) { const c = (p.casL || []).find(x => x[2] === m[2]); if (c) return `<a href="#/cas/${esc(c[1])}/${esc(m[2])}">cas clinique MSP</a>`; } }
   return FBYID[id] ? `<a href="${fHref(id)}">${ICO[FBYID[id].app] || ""} ${esc(FBYID[id].titre)}</a>${m[3] ? " › " + esc(m[3]) : ""}` : esc(r); };
@@ -316,6 +321,25 @@ function viewXTest(k) {
   const ws = tParts(X.nom).map(tN).filter(w => w.length >= 4);
   const rem = ws.length ? REM.filter(r => ws.some(w => tN(r.t + " " + r.txt).includes(w))).slice(0, 10) : [];
   return h + remHtml(rem);
+}
+
+// ---------- Fichiers de cours hors bibliothèque MSP (synthèses, annales, notes…) : texte lisible dans l'appli ----------
+const CCL = {};
+const ccLoad = n => CCL[n] || (CCL[n] = new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = `cours-c-${String(n).padStart(2, "0")}.js`; sc.onload = ok; sc.onerror = () => { delete CCL[n]; ko(); }; document.head.appendChild(sc); }));
+function viewCDoc(id, page, hl) {
+  const I = (window.CCIDX || {})[id]; if (!I) return `${back("javascript:history.back()", "Retour")}<div class="card">Document introuvable (le fichier cours-c-index.js doit être à côté de index.html).</div>`;
+  const path = I[1].split("/"), nom = path[path.length - 1].replace(/\.[a-z]+$/i, ""), ext = (I[1].split(".").pop() || "").toLowerCase();
+  const head = `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📄 ${esc(nom)}</h2><p class="small">📁 ${esc(path.slice(0, -1).join(" › "))} · ${esc(ext.toUpperCase())}${I[2] > 1 ? ` · ${I[2]} ${ext === "pdf" ? "pages" : "diapos"}` : ""}</p><p class="small">Texte extrait de ton fichier de cours (mise en page et images non reprises).</p></section>`;
+  const D = (window.CCT || {})[id];
+  if (!D) { ccLoad(I[0]).then(render, () => { (window.CCT = window.CCT || {})[id] = { f: I[1], p: ["⚠ Le fichier cours-c-" + String(I[0]).padStart(2, "0") + ".js est introuvable à côté de l'appli."] }; render(); }); return head + `<div class="card">Chargement du document…</div>`; }
+  if (page && page > 1) setTimeout(() => document.getElementById("cp" + page)?.scrollIntoView(), 150);
+  const lab = ext === "pdf" ? "Page" : "Diapo";
+  let rx = null; if (hl) { const w = String(hl).split(/\s+/).filter(Boolean).map(x => esc(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")); if (w.length) rx = new RegExp(w.join("(?:\\s|<br>)+")); }
+  let done = false;
+  const body = D.p.map((t, i) => { let h = esc(t).replace(/\n/g, "<br>"); if (rx && !done && (!page || i + 1 === +page)) { const m = rx.exec(h); if (m) { done = true; h = h.slice(0, m.index) + `<mark id="cphl">` + m[0] + "</mark>" + h.slice(m.index + m[0].length); } }
+    return `<section class="card mtxt" id="cp${i + 1}">${D.p.length > 1 ? `<h4>${lab} ${i + 1}${+page === i + 1 ? " 👈" : ""}</h4>` : ""}<div>${h}</div></section>`; }).join("");
+  if (done) setTimeout(() => document.getElementById("cphl")?.scrollIntoView({ block: "center" }), 200);
+  return head + (hl ? `<p class="small card">${done ? "Le passage cité est surligné ci-dessous." : "Passage non retrouvé tel quel : cherche-le dans la page."}</p>` : "") + body;
 }
 
 // ---------- Vues ----------
@@ -603,6 +627,7 @@ function render() {
     else if (r[0] === "t") { html = viewTest(r[1]); title = (TESTS[r[1]] || XT[r[1]] || {}).nom || "Test"; }
     else if (r[0] === "fiche") { const x = STRBYNAME[r[1]]; html = x ? viewStructure(x.id) : `<div class="card">Fiche introuvable.</div>`; title = r[1]; }
     else if (r[0] === "apage") { html = viewAPage(r[1]); title = "Cours d'anatomie"; }
+    else if (r[0] === "cdoc") { html = viewCDoc(r[1], +r[2] || 1, r[3]); title = "Cours"; }
     else if (r[0] === "mdoc") { html = viewMDoc(r[1], r[2]); title = "Cours MSP"; }
     else if (r[0] === "s") { html = viewStructure(r[1]); title = (STR[r[1]] || {}).nom || "Structure"; }
     else if (r[0] === "terrain") { html = viewTerrain(r[1]); title = (TERR[r[1]] || {}).nom || "Terrain"; }

@@ -53,9 +53,9 @@ const FBYID = Object.fromEntries(Object.values(L.fiches).map(f => [f.id, f]));
 const TESTS = L.tests, STR = L.structures, TERR = L.terrains;
 const STRBYNAME = Object.fromEntries(Object.values(STR).map(x => [x.nom, x]));
 const fTitle = id => (FBYID[id] || {}).titre || id;
-const fHref = id => "#/f/" + encodeURIComponent(id);
+const fHref = id => String(id).startsWith("atlas:") ? "#/atlas/p/" + encodeURIComponent(String(id).slice(6)) : "#/f/" + encodeURIComponent(id);
 const fLink = id => `<a href="${fHref(id)}">${esc(fTitle(id))}</a>`;
-const ICO = { msp: "📗", ortho: "📘", "ortho-chap": "📑", "ortho-cas": "🧑‍⚕️", fullphysio: "✨" };
+const ICO = { atlas: "🗺️", msp: "📗", ortho: "📘", "ortho-chap": "📑", "ortho-cas": "🧑‍⚕️", fullphysio: "✨" };
 
 // ---------- Index inverse : pour chaque fiche, ses tests / structures / terrains ----------
 const BYF = {};
@@ -89,12 +89,7 @@ function kidScene(fid, small) {
   const svg = ART.renderSvg(k, "x", { stg: st });
   if (small) return `<span class="kmini">${svg}</span>`;
   return `<section class="card"><div class="pscene">${ART.PATHO_DECOR(k.patho.decor)}<div class="pkid">${svg}</div></div>
-    <p><b>${esc(k.name)}</b> ${k.patho.ico || ""} · ${esc((ART.HSTAGES || [])[st] || "")} ${k.patho.nouveau ? `<span class="tag">nouvel enfant</span>` : ""}<br><span class="small">${next !== undefined ? `Encore ${next - n} bonne${next - n > 1 ? "s" : ""} réponse${next - n > 1 ? "s" : ""} aux QCM de cette pathologie pour grandir.` : "Il a fini de grandir : bravo !"} (${n} bonnes réponses en tout)</span></p></section>`;
-}
-function viewKids() {
-  const L2 = [...FICHES.filter(f => kidOf(f.id)), ...(typeof AP !== "undefined" ? AP.filter(p => !ALIAS["atlas:" + p.id] && kidOf("atlas:" + p.id)).map(p => ({ id: "atlas:" + p.id, titre: p.nom, atl: 1 })) : [])].map(f => ({ f, st: kidStage(f.id), n: kidOk(f.id) })).sort((a, b) => b.n - a.n || a.f.titre.localeCompare(b.f.titre, "fr"));
-  return `${back("#/", "Accueil")}<section class="card"><h2>👶 Les enfants des pathologies (${L2.length})</h2><p class="small">Un enfant par pathologie. Il grandit en 6 âges avec tes bonnes réponses aux QCM de sa pathologie (${PFED.slice(1).join(", ")} bonnes réponses).</p></section>
-    <section class="card"><div class="kgal">${L2.map(({ f, st, n }) => `<a href="${f.atl ? "#/atlas/p/" + encodeURIComponent(f.id.slice(6)) : fHref(f.id)}">${kidScene(f.id, true)}<span><b>${esc(kidOf(f.id).name)}</b> · ${esc((ART.HSTAGES || [])[st] || "")}<br><span class="small">${esc(f.titre)}</span></span></a>`).join("")}</div></section>`;
+    <p><b>${esc(k.name)}</b> ${k.patho.ico || ""} · ${esc((ART.HSTAGES || [])[st] || "")} ${k.patho.nouveau ? `<span class="tag">nouvel enfant</span>` : ""}<br><span class="small">${next !== undefined ? `Encore ${next - n} bonne${next - n > 1 ? "s" : ""} réponse${next - n > 1 ? "s" : ""} aux QCM de cette pathologie pour grandir.` : "Il a fini de grandir : bravo !"} (${n} bonnes réponses en tout)</span></p>${revBox(fid)}</section>`;
 }
 
 // ---------- Liens automatiques dans le texte ----------
@@ -148,7 +143,7 @@ const srcTxtM = k => { const s = M.SRC[k]; if (!s) return ""; const ds = (L.srcD
   return `<li><b>${esc(s.t)}</b>${s.k ? ` <span class="tag">${esc(s.k)}</span>` : ""}${s.f ? `<br><span class="small">📁 ${esc(s.f)}</span>` : ""}${ds.map(id => { const d = L.docs[id]; return `<br><a class="msrcdoc" href="#/mdoc/${id}">${d.type === "pdf" ? "📄" : "📝"} Ouvrir « ${esc(d.t)} »${d.type === "pdf" ? ` (${d.n} p.)` : ""}</a>`; }).join("")}</li>`; };
 // un document de la bibliothèque MSP (rangé dans cours/pack-XX.bin, lu par cours-pack.js)
 function viewMDoc(id, page) {
-  const d = (L.docs || {})[id]; if (!d) return `<div class="card">Document introuvable.</div>`;
+  const d = (L.docs || {})[id] || (PG.md || {})[id]; if (!d) return `<div class="card">Document introuvable.</div>`;
   const head = `${back("javascript:history.back()", "Retour")}<section class="card"><h2>${esc(d.t)}</h2><p class="small">📁 Bibliothèque MSP › ${esc(d.f.split("/").join(" › "))}</p></section>`;
   if (d.type === "pdf") { if (page) setTimeout(() => document.getElementById("pg" + page)?.scrollIntoView(), 120);
     return head + `<section class="card mdoc">${Array.from({ length: d.n }, (_, i) => `<figure class="mfig" id="pg${i + 1}"><img loading="lazy" src="cours/${id}/p${String(i + 1).padStart(3, "0")}.webp" alt="Page ${i + 1}"><figcaption>Page ${i + 1} / ${d.n}</figcaption></figure>`).join("")}</section>`; }
@@ -264,7 +259,7 @@ function pagesHtml(id) {
 }
 function atlasExtras(id) {
   const p = APB[id]; if (!p) return { top: "", bottom: "" };
-  const key = "atlas:" + id, nq = qcmOfAtlas(id).length;
+  const key = "atlas:" + id, nq = qcmOfAtlas(id).length; vu(key);
   const top = kidScene(key) + `<section class="card"><div class="actions">${nq ? `<button data-act="qatlas" data-id="${esc(id)}">✅ QCM de cette pathologie (${nq})</button>` : ""}${(p.fiches || []).filter(f => FBYID[f]).slice(0, 3).map(f => `<a class="btn" href="${fHref(f)}">${ICO[FBYID[f].app] || "📄"} ${esc(FBYID[f].titre)}</a>`).join("")}</div></section>`;
   return { top, bottom: pagesHtml(id) };
 }
@@ -342,6 +337,75 @@ function viewCDoc(id, page, hl) {
   return head + (hl ? `<p class="small card">${done ? "Le passage cité est surligné ci-dessous." : "Passage non retrouvé tel quel : cherche-le dans la page."}</p>` : "") + body;
 }
 
+// ---------- Liste unique des pathologies : fiches MSP / ortho + toutes les pathologies de l'atlas ----------
+const SPG = { orthopedie: "otr", rhumatologie: "otr", traumatologie: "otr", sport: "sport", geriatrie: "geria", pediatrie: "pedia" };
+const ATF = AP.filter(p => !ALIAS["atlas:" + p.id]).map(p => {
+  const id = "atlas:" + p.id, z = (p.zonesApp || []).filter(x => ZONES[x]);
+  (p.tests || []).forEach(t => t.tid && TESTS[t.tid] && bf(id).tests.add(t.tid));
+  return { id, app: "atlas", titre: p.nom, zones: z.length ? z : ["general"], groupes: [...new Set((p.specialites || []).map(x => SPG[x]).filter(Boolean))], taille: p.taille || 0, nCas: p.nCas || (p.casL || []).length || 0, mention: p.statut === "mentionnee", nouveau: !!p.nouveau, nQcm: AQF.reduce((n, [k]) => n + (p[k] || []).filter(l => (l.t || l.texte || (typeof l === "string" ? l : "")).length >= 25).length, 0) + Math.min(4, (p.tests || []).length) + (p.parent_id ? 1 : 0) };
+});
+const ALLP = [...FICHES, ...ATF];
+
+// ---------- Révisions des enfants : méthode des J ----------
+// Une révision = le bouton « Je l'ai revue aujourd'hui » (une par jour au plus). Prochaine révision : J+1, J+3, J+7, J+14, J+30, J+45, J+60.
+const K_REV = "appli-patho-revisions"; const REV = load(K_REV, {});
+const JINT = [0, 1, 3, 7, 14, 30, 45, 60], OBJ = 8, DAY = 864e5;
+const revKey = fid => (typeof ALIAS !== "undefined" && ALIAS[fid]) || fid;
+const revL = fid => REV[revKey(fid)] || [];
+const dFr = t => new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const revNext = fid => { const L2 = revL(fid); return L2.length ? dayStart(L2[L2.length - 1]) + JINT[Math.min(L2.length, JINT.length - 1)] * DAY : 0; };
+function revDo(fid) { const k = revKey(fid), L2 = REV[k] = REV[k] || []; if (L2.length && dayStart(L2[L2.length - 1]) === dayStart(Date.now())) L2.pop(); else L2.push(Date.now()); save(K_REV, REV); }
+const revBox = fid => { const L2 = revL(fid), n = L2.length, today = n && dayStart(L2[n - 1]) === dayStart(Date.now()), nx = revNext(fid);
+  return `<div class="revbox"><button class="${today ? "on" : "primary"}" data-act="rev" data-id="${esc(fid)}">${today ? "✅ Revue aujourd'hui (toucher pour annuler)" : "📅 Je l'ai revue aujourd'hui"}</button>
+    <span class="small">Revue <b>${n}</b> fois sur ${OBJ}${n ? ` · dernière : ${dFr(L2[n - 1])}` : ""}${n && n < OBJ ? ` · prochaine (méthode des J) : ${nx <= Date.now() ? "<b>à revoir</b>" : dFr(nx)}` : n >= OBJ ? " · objectif atteint 🎉" : ""}</span></div>`; };
+// origine : cours d'ortho 4e (Desmet, Papal), MSP, ou les deux
+let O4C = null;
+const o4docs = () => O4C || (O4C = new Set(Object.entries(window.CCIDX || {}).filter(([, v]) => /ORTHO 4e/i.test(v[1])).map(([k]) => k)));
+function origine(f) {
+  if (f.app === "ortho") return { o4: 1, msp: 0 };
+  if (f.app === "msp") return { o4: 0, msp: 1 };
+  const p = APB[f.id.slice(6)]; if (!p) return { o4: 0, msp: 0 };
+  if (p._or) return p._or;
+  const s = JSON.stringify(p); let o4 = /"(ortho|ortho-ch|ortho-cas|ortho-q|ortho-a|ortho-t):|"pg":\[|"doc":"/.test(s) || (p.fiches || []).some(x => /^ortho/.test(x));
+  if (!o4) { const D = o4docs(); o4 = (s.match(/cours:c\d+/g) || []).some(c => D.has(c.slice(6))); }
+  return (p._or = { o4: o4 ? 1 : 0, msp: /"(msp|msp-cas|mdoc):/.test(s) || (p.fiches || []).some(x => /^msp/.test(x)) ? 1 : 0 });
+}
+function viewKids() {
+  const all = [...FICHES.filter(f => kidOf(f.id)), ...ATF.filter(f => kidOf(f.id))];
+  const cours = SET.kcours ?? "o4", exam = new Date((SET.exam || "2027-05-15") + "T12:00:00").getTime();
+  const L2 = all.filter(f => cours === "" || (cours === "o4" ? origine(f).o4 : cours === "msp" ? origine(f).msp : !origine(f).o4 && !origine(f).msp));
+  const now = Date.now(), days = Math.max(1, Math.ceil((exam - now) / DAY));
+  const it = L2.map(f => ({ f, n: revL(f.id).length, nx: revNext(f.id), st: kidStage(f.id) }));
+  const done = it.reduce((s, x) => s + Math.min(OBJ, x.n), 0), need = it.length * OBJ - done, perDay = Math.ceil(need / days);
+  const due = it.filter(x => x.n > 0 && x.n < OBJ && x.nx <= now).sort((a, b) => a.nx - b.nx);
+  const neu = it.filter(x => x.n === 0).sort((a, b) => a.f.titre.localeCompare(b.f.titre, "fr"));
+  const todayN = it.filter(x => x.n && dayStart(revL(x.f.id).slice(-1)[0]) === dayStart(now)).length;
+  const row = x => { const k = kidOf(x.f.id), last = revL(x.f.id).slice(-1)[0];
+    return `<a class="krow" href="${fHref(x.f.id)}">${kidScene(x.f.id, true)}<span><b>${esc(k.name)}</b> · ${esc((ART.HSTAGES || [])[x.st] || "")}<br>${ICO[x.f.app] || ""} ${esc(x.f.titre)}<br><span class="small">revue ${x.n}/${OBJ}${last ? " · dernière : " + dFr(last) : " · jamais revue"}${x.n && x.n < OBJ ? " · prochaine : " + (x.nx <= now ? "<b>aujourd'hui</b>" : dFr(x.nx)) : ""}</span></span></a>`; };
+  const sel = (id, opts, cur) => `<select data-set="${id}">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const groups = []; for (let n = 0; n <= OBJ; n++) { const g = it.filter(x => n < OBJ ? x.n === n : x.n >= OBJ).sort((a, b) => (revL(a.f.id).slice(-1)[0] || 0) - (revL(b.f.id).slice(-1)[0] || 0) || a.f.titre.localeCompare(b.f.titre, "fr"));
+    groups.push(`<details class="card fold"><summary>${n === 0 ? "🆕 Jamais revus" : n < OBJ ? `🔁 Revus ${n} fois` : `🏆 Revus ${OBJ} fois ou plus`} (${g.length})</summary><p class="small">Du plus anciennement revu au plus récent.</p><div class="kgal2">${g.map(row).join("")}</div></details>`); }
+  return `${back("#/", "Accueil")}<section class="card"><h2>👶 Les enfants des pathologies</h2>
+    <p class="small">Méthode des J : touche « 📅 Je l'ai revue aujourd'hui » sur la page d'une pathologie quand tu l'as revue. Prochaine révision à J+1, J+3, J+7, J+14, J+30, J+45 puis J+60. Objectif : ${OBJ} révisions de chaque avant l'examen. L'enfant grandit toujours avec les bonnes réponses aux QCM.</p>
+    <div class="filters">Cours : ${sel("kcours", [["o4", "Ortho 4e (Desmet, Papal)"], ["msp", "MSP"], ["autre", "Autres cours seulement"], ["", "Tous"]], cours)} Examen le <input type="date" data-set="exam" value="${esc(SET.exam || "2027-05-15")}"></div>
+    <p><b>${it.length}</b> enfants · <b>${done}</b> révisions faites sur ${it.length * OBJ} (${it.length ? Math.round(100 * done / (it.length * OBJ)) : 0} %) · encore <b>${days}</b> jours · il faut environ <b>${perDay}</b> révisions par jour · aujourd'hui : <b>${todayN}</b></p>
+    <div class="kbar"><span style="width:${it.length ? Math.round(100 * done / (it.length * OBJ)) : 0}%"></span></div></section>
+  <section class="card"><h3>📅 À revoir aujourd'hui (${due.length})</h3>${due.length ? `<div class="kgal2">${due.map(row).join("")}</div>` : `<p class="small">Rien en retard ✨</p>`}
+    ${neu.length ? `<h3>🆕 À découvrir (${Math.max(0, Math.min(neu.length, perDay - due.length - todayN))} proposés aujourd'hui sur ${neu.length})</h3><div class="kgal2">${neu.slice(0, Math.max(0, perDay - due.length - todayN)).map(row).join("")}</div>` : ""}</section>
+  ${groups.join("")}`;
+}
+
+// structures citées dans les pathologies de l'atlas (calculé une fois, à la demande)
+let STRA = null;
+function strAtlas() {
+  if (STRA) return STRA; if (PG.s) return (STRA = PG.s); STRA = {};
+  const TX = AP.map(p => [p.id, " " + tN(JSON.stringify(p)) + " "]);
+  for (const [k, S] of Object.entries(STR)) { const n = tN(S.nom); if (n.length < 5) continue; const L2 = TX.filter(([, t]) => t.includes(" " + n + " ")).map(([id]) => id); if (L2.length) STRA[k] = L2; }
+  return STRA;
+}
+const caseCours = () => AP.flatMap(p => (p.casCours || []).map(c => ({ p, c })));
+
 // ---------- Vues ----------
 const back = (h, l) => `<a class="mback" href="${h}">‹ ${esc(l)}</a>`;
 const chips = (L2, cls = "") => L2.map(x => `<span class="tag ${cls}">${esc(x)}</span>`).join(" ");
@@ -353,15 +417,15 @@ function sortFiches(L2) {
 }
 function rowF(f) {
   const v = (VUES[f.id] || {}).n || 0, B = bf(f.id), kd = kidOf(f.id);
-  return `<a class="mrow" href="${fHref(f.id)}">${ICO[f.app] || ""} ${esc(f.titre)} <span class="small">· ${f.zones.map(z => ZONES[z] || z).join(", ")} · ${B.tests.size} tests${f.nCas ? " · " + f.nCas + " cas" : ""}${v ? " · vu " + v + "×" : ""}${kd ? " · " + kd.patho.ico + " " + esc(kd.name) : ""}</span><span class="go">›</span></a>`;
+  return `<a class="mrow" href="${fHref(f.id)}">${ICO[f.app] || ""} ${esc(f.titre)} <span class="small">· ${f.zones.map(z => ZONES[z] || z).join(", ")} · ${B.tests.size} tests${f.nCas ? " · " + f.nCas + " cas" : ""}${v ? " · vu " + v + "×" : ""}${kd ? " · " + kd.patho.ico + " " + esc(kd.name) : ""}${f.mention ? " · seulement mentionnée" : ""}</span><span class="go">›</span></a>`;
 }
 function viewHome() {
-  const fl = FICHES.filter(f => (!SET.groupe || f.groupes.includes(SET.groupe)) && (!SET.zone || f.zones.includes(SET.zone)) && (!SET.nz || (SET.nz === "3" ? f.zones.length >= 3 : f.zones.length === +SET.nz)));
+  const fl = ALLP.filter(f => (!SET.groupe || f.groupes.includes(SET.groupe)) && (!SET.zone || f.zones.includes(SET.zone)) && (!SET.nz || (SET.nz === "3" ? f.zones.length >= 3 : f.zones.length === +SET.nz)));
   const sel = (id, opts, cur) => `<select data-set="${id}">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   const grouped = (key, label) => { const G = {}; sortFiches(fl).forEach(f => (f[key] || []).forEach(g => (G[g] = G[g] || []).push(f))); return Object.entries(G).sort().map(([g, L2]) => `<details class="sub"><summary>${esc(label(g))} <span class="small">(${L2.length})</span></summary>${L2.map(rowF).join("")}</details>`).join(""); };
   const tl = Object.values(TESTS).filter(t => !t.id.startsWith("tech-"));
   const nRev = Object.values(VUES).reduce((s, v) => s + v.n, 0);
-  return `<section class="card"><h2>🩺 Pathologies : tout relié</h2><p class="small">${FICHES.length} fiches de pathologies (MSP + ortho), ${tl.length} tests, ${Object.values(STR).filter(s => s.fiches.length).length} structures reliées, ${Object.keys(TERR).length} terrains, ${REM.length} remarques. Neurologie et respiratoire exclues. Tu as ouvert des fiches ${nRev} fois.</p>
+  return `<section class="card"><h2>🩺 Pathologies : tout relié</h2><p class="small">${ALLP.length} pathologies (${FICHES.length} fiches MSP + ortho et ${ATF.length} de l'atlas tirées de tes cours), ${tl.length + XTL.length} tests, ${Object.values(STR).filter(s => s.fiches.length).length} structures reliées, ${Object.keys(TERR).length} terrains, ${REM.length + ((A && A.remarques) || []).length} remarques. Neurologie et respiratoire exclues. Tu as ouvert des fiches ${nRev} fois.</p>
     <input id="q" class="search" placeholder="🔎 Chercher une pathologie, un test, une structure, un symptôme…" value=""></section><div id="qres"></div>
   ${A && window.ATLASV ? ATLASV.homeBlock() : ""}
   <details class="card fold"><summary>🗂️ Pathologies (${fl.length})</summary>
@@ -373,11 +437,11 @@ function viewHome() {
   </details>
   <details class="card fold"><summary>🧪 Tests et bilans (${tl.length + XTL.length})</summary>${testGroups(tl)}${XTL.length ? `<details class="sub"><summary>Autres tests cités dans tes cours <span class="small">(${XTL.length})</span></summary>${XTL.map(t => `<a class="mrow" href="#/t/${t.id}">${esc(t.nom)} <span class="small">· ${t.refs.filter(r => r.p).length} pathologie(s)</span><span class="go">›</span></a>`).join("")}</details>` : ""}</details>
   <details class="card fold"><summary>🛠️ Techniques de traitement (${Object.values(TESTS).length - tl.length})</summary>${Object.values(TESTS).filter(t => t.id.startsWith("tech-")).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/t/${t.id}">${esc(t.nom)}<span class="go">›</span></a>`).join("")}</details>
-  <details class="card fold"><summary>🦴 Structures anatomiques reliées (${Object.values(STR).filter(s => s.fiches.length || s.tests.length).length})</summary>${strGroups()}</details>
-  <details class="card fold"><summary>🌱 Terrains et notions transversales (${Object.keys(TERR).length})</summary>${Object.values(TERR).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/terrain/${t.id}">${esc(t.nom)} <span class="small">· ${t.fiches.length} fiches</span><span class="go">›</span></a>`).join("")}</details>
+  <details class="card fold"><summary>🦴 Structures anatomiques reliées (${Object.entries(STR).filter(([k, s]) => s.fiches.length || s.tests.length || strAtlas()[k]).length})</summary>${strGroups()}</details>
+  <details class="card fold"><summary>🌱 Terrains, facteurs et symptômes (${Object.keys(TERR).length + ((A && A.facteurs) || []).length + ((A && A.symptomes) || []).length})</summary>${Object.values(TERR).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(t => `<a class="mrow" href="#/terrain/${t.id}">${esc(t.nom)} <span class="small">· ${t.fiches.length} fiches</span><span class="go">›</span></a>`).join("")}${A && A.facteurs ? `<details class="sub"><summary>🪑 Facteurs de l'atlas : positions, mouvements, moments (${A.facteurs.length})</summary>${A.facteurs.slice().sort((a, b) => a.libelle.localeCompare(b.libelle, "fr")).map(f => `<a class="mrow" href="#/atlas/fac/${encodeURIComponent(f.id)}">${esc(f.libelle)} <span class="small">· ${f.n || 0} pathologies</span><span class="go">›</span></a>`).join("")}</details>` : ""}${A && A.symptomes ? `<details class="sub"><summary>🔎 Symptômes de l'atlas (${A.symptomes.length})</summary>${A.symptomes.slice().sort((a, b) => a.libelle.localeCompare(b.libelle, "fr")).map(f => `<a class="mrow" href="#/atlas/sym/${encodeURIComponent(f.id)}">${esc(f.libelle)} <span class="small">· ${f.n || 0} pathologies</span><span class="go">›</span></a>`).join("")}</details>` : ""}</details>
   <details class="card fold"><summary>🧑‍⚕️ Cas cliniques</summary>${casList()}</details>
-  <details class="card fold"><summary>👶 Les enfants des pathologies</summary><a class="mrow" href="#/enfants">Voir tous les enfants et leur âge<span class="go">›</span></a></details>
-  <details class="card fold"><summary>⚠️ Remarques et contradictions (${REM.length})</summary><a class="mrow" href="#/remarques">Toutes les remarques<span class="go">›</span></a></details>
+  <details class="card fold"><summary>👶 Les enfants des pathologies</summary><a class="mrow" href="#/enfants">📅 Révisions du jour (méthode des J) et tous les enfants<span class="go">›</span></a></details>
+  <details class="card fold"><summary>⚠️ Remarques et contradictions (${REM.length + ((A && A.remarques) || []).length})</summary>${A ? `<a class="mrow" href="#/atlas/rem">⚠️ Erreurs et contradictions de l'atlas<span class="go">›</span></a><a class="mrow" href="#/atlas/rem/tout">Toutes les remarques de l'atlas (${A.remarques.length})<span class="go">›</span></a>` : ""}<a class="mrow" href="#/remarques">Remarques des applis MSP et ortho (${REM.length})<span class="go">›</span></a></details>
   <details class="card fold"><summary>✅ QCM</summary><div class="actions"><button data-act="qmix">20 QCM au hasard (toutes fiches)</button><button data-act="qfail">Mes erreurs</button></div></details>`;
 }
 function testGroups(tl) {
@@ -386,14 +450,15 @@ function testGroups(tl) {
 }
 const CATN = { os: "Os", muscle: "Muscles", ligament: "Ligaments", nerf: "Nerfs", artic: "Articulations", palpa: "Palpation", autre: "Autres" };
 function strGroups() {
-  const G = {}; Object.values(STR).filter(s => s.fiches.length || s.tests.length).forEach(s => (G[s.cat] = G[s.cat] || []).push(s));
-  return Object.entries(G).map(([c, L2]) => `<details class="sub"><summary>${esc(CATN[c] || c)} <span class="small">(${L2.length})</span></summary>${L2.sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(s => `<a class="mrow" href="#/s/${s.id}">${esc(s.nom)} <span class="small">· ${s.fiches.length} fiches · ${s.tests.length} tests</span><span class="go">›</span></a>`).join("")}</details>`).join("");
+  const G = {}, SA = strAtlas(); Object.values(STR).filter(s => s.fiches.length || s.tests.length || SA[s.id]).forEach(s => (G[s.cat] = G[s.cat] || []).push(s));
+  return Object.entries(G).map(([c, L2]) => `<details class="sub"><summary>${esc(CATN[c] || c)} <span class="small">(${L2.length})</span></summary>${L2.sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(s => `<a class="mrow" href="#/s/${s.id}">${esc(s.nom)} <span class="small">· ${s.fiches.length} fiches · ${(SA[s.id] || []).length} pathologies de l'atlas · ${s.tests.length} tests</span><span class="go">›</span></a>`).join("")}</details>`).join("");
 }
 function casList() {
   const out = [];
   for (const f of FICHES) if (f.app === "msp") M.PATHOS[f.ref].cas.forEach(c => out.push(`<a class="mrow" href="#/cas/${f.ref}/${c.id}">${c.origine === "invente" ? "🧪 " : ""}${esc(c.titre)} <span class="small">· ${esc(f.titre)}</span><span class="go">›</span></a>`));
   O.cas.forEach(c => out.push(`<a class="mrow" href="#/f/${encodeURIComponent("orthocas:" + c.id)}">${esc(c.titre)} <span class="small">· ortho ${esc(c.zone)}</span><span class="go">›</span></a>`));
-  return `<details class="sub"><summary>Tous (${out.length})</summary>${out.join("")}</details>`;
+  const cc = caseCours().map(({ p, c }) => `<a class="mrow" href="#/atlas/p/${encodeURIComponent(p.id)}">${esc(c.t.length > 140 ? c.t.slice(0, 140) + "…" : c.t)} <span class="small">· ${esc(p.nom)}</span><span class="go">›</span></a>`);
+  return `<details class="sub"><summary>Cas des applis MSP et ortho (${out.length})</summary>${out.join("")}</details>${cc.length ? `<details class="sub"><summary>Cas tirés de tes cours, rapports et comptes rendus (${cc.length})</summary>${cc.join("")}</details>` : ""}`;
 }
 
 function relatedFiches(fid) {
@@ -555,6 +620,7 @@ function viewStructure(k) {
     <h4>🧪 Tests qui la concernent (${tl.length})</h4>${tl.length ? `<div class="chips">${tl.map(t => `<a class="chip" href="#/t/${t.id}">${t.variantes.some(v => v.app === "msp" && window.KINE_MSP && KINE_MSP(v.ref)) ? "🎨 " : ""}${esc(t.nom)}</a>`).join("")}</div>` : "<p class='small'>Aucun test de tes cours ne la cite.</p>"}
     ${tl2.length ? `<h4>🧪 Tests utilisés dans ses pathologies (${tl2.length})</h4><p class="small">Cités dans : ${own.map(id => `<a href="${fHref(id)}">${esc(fTitle(id))}</a>`).join(", ")}</p><div class="chips">${tl2.map(t => `<a class="chip" href="#/t/${t.id}">${esc(t.nom)}</a>`).join("")}</div>` : ""}
     <h4>🩺 Pathologies qui l'impliquent (${pf.length})</h4>${pf.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[FBYID[id].app]} ${esc(fTitle(id))}${A && FBYID[id].atlas ? "" : ""}<span class="go">›</span></a>`).join("") || "<p class='small'>Aucune pour l'instant.</p>"}
+    ${(() => { const L3 = (strAtlas()[k] || []).filter(id => APB[id]); return L3.length ? `<details class="sub"><summary>🗺️ Pathologies de l'atlas qui la citent (${L3.length})</summary>${L3.map(id => `<a class="mrow" href="#/atlas/p/${encodeURIComponent(id)}">🗺️ ${esc(APB[id].nom)}<span class="go">›</span></a>`).join("")}</details>` : ""; })()}
     ${cas.length ? `<h4>🧑‍⚕️ Cas cliniques (${cas.length})</h4>${cas.map(casRow).join("")}` : ""}
     ${other.length ? `<details class="sub"><summary>📑 Chapitres et Fullphysio qui en parlent (${other.length})</summary>${other.map(id => `<a class="mrow" href="${fHref(id)}">${ICO[(FBYID[id] || {}).app] || ""} ${esc(fTitle(id))}<span class="go">›</span></a>`).join("")}</details>` : ""}</section>`;
   return h;
@@ -656,11 +722,12 @@ document.addEventListener("click", e => {
   else if (a === "qagain") { QZ.items.forEach(x => { delete x._done; delete x._opts; }); QZ.i = 0; QZ.ok = 0; render(); }
   else if (a === "qatlas") startQuiz("QCM : " + APB[id].nom, qcmOfAtlas(id), location.hash);
   else if (a === "qfiche") startQuiz("QCM : " + fTitle(id), qcmOfFiche(id), location.hash);
+  else if (a === "rev") { revDo(id); render(); }
   else if (a === "qxt") startQuiz("QCM : " + XT[id].nom, qcmOfXT(id), location.hash);
   else if (a === "qtest") startQuiz("QCM : " + TESTS[id].nom, qcmOfTest(id), location.hash);
   else if (a === "qstr") startQuiz("QCM : " + STR[id].nom, qcmOfStructure(id), location.hash);
-  else if (a === "qmix") startQuiz("QCM au hasard", FICHES.flatMap(f => qcmOfFiche(f.id)), "#/");
-  else if (a === "qfail") startQuiz("Mes erreurs", FICHES.flatMap(f => qcmOfFiche(f.id)).filter(q => QR[q.id] && !QR[q.id].r), "#/");
+  else if (a === "qmix") startQuiz("QCM au hasard", [...FICHES.flatMap(f => qcmOfFiche(f.id)), ...shuffle(AP).slice(0, 80).flatMap(p => qcmOfAtlas(p.id))], "#/");
+  else if (a === "qfail") startQuiz("Mes erreurs", [...FICHES.flatMap(f => qcmOfFiche(f.id)), ...AP.flatMap(p => qcmOfAtlas(p.id))].filter(q => QR[q.id] && !QR[q.id].r), "#/");
 });
 window.APPLI = { M, O, Q, FP, L, FICHES, FBYID, TESTS, STR, TERR, linkify, fHref, fTitle, rowF, render, VUES, ZONES, GROUPES };
 render();

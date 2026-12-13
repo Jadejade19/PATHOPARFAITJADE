@@ -198,3 +198,11 @@ table.mt{border-collapse:collapse;width:100%}table.mt th,table.mt td{border:1px 
 .kgal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .kgal a{display:flex;flex-direction:column;align-items:center;text-align:center;text-decoration:none;color:inherit;border:1px solid rgba(127,127,127,.2);border-radius:14px;padding:6px}
 .kmini svg{height:110px;width:auto}
+/* révisions des enfants (méthode des J) */
+.kgal2{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.krow{display:flex;gap:8px;align-items:center;text-decoration:none;color:inherit;border:1px solid rgba(127,127,127,.2);border-radius:14px;padding:6px}
+.krow .kmini svg{height:72px;width:auto}
+.kbar{height:10px;border-radius:6px;background:rgba(127,127,127,.2);overflow:hidden}
+.kbar span{display:block;height:100%;background:linear-gradient(90deg,#7c6cf0,#3cc48a)}
+.revbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.revbox button.on{background:#3cc48a;color:#fff;border-color:#3cc48a}

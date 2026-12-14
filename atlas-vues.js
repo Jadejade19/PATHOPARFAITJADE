@@ -39,7 +39,7 @@
   function remCard(r, showP) {
     if (!r) return "";
     return `<div class="atl-rq atl-rq-${r.type}"><b>${RQT[rqType(r)] || "⚠️"}</b>${showP ? ` · <a href="${pH(r.pid)}">${esc((PB[r.pid] || {}).nom || r.pid)}</a>` : ""}<br><b>${esc(r.titre)}</b>
-      ${(r.citations || []).map(c => `<blockquote class="atl-cit">« ${esc(c.texte)} »<div class="atl-ref">📚 ${refLink(c.ref)}</div></blockquote>`).join("")}
+      ${(r.citations || []).map(c => `<blockquote class="atl-cit">« ${esc(c.texte)} »<div class="atl-ref">📚 ${refLink(c.ref, c.texte)}</div></blockquote>`).join("")}
       ${r.commentaire ? `<p>${esc(r.commentaire)}</p>` : ""}${r.src ? `<div class="atl-ref">📚 ${srcLine([(r.origine === "ortho" ? "ortho:" : "msp:") + r.src])}${r.groupe ? " · " + esc(r.groupe) : ""}</div>` : ""}
       ${r.origine === "cours" ? `<div class="atl-ref">${RQO.cours}${r.type === "a_verifier" ? " ; avis à confirmer avec ton prof ou une référence" : ""}.</div>` : ""}${r.origine === "atlas" ? `<div class="atl-ref">Repéré en croisant tes fiches pour l'atlas (12/12/2026)${r.type === "a_verifier" ? " ; avis à confirmer avec ton prof ou une référence" : ""}.</div>` : ""}</div>`;
   }
@@ -82,11 +82,11 @@
   const pH = id => "#/atlas/p/" + encodeURIComponent(id);
   const tag = (t, c = "") => `<span class="tag ${c}">${esc(t)}</span>`;
   const zchips = p => p._z.map(z => tag((z.niveau === "irradiation" ? "↯ " : z.niveau === "possible" ? "~ " : "") + (ZN[z.zone] || z.zone), "z atl-" + z.niveau)).join(" ");
-  function refLink(r) {
+  function refLink(r, tx) {
     if (!r) return "";
     const mc = /^(mdoc|cours):([A-Za-z0-9]+)(?: p(\d+))?$/.exec(r);
     if (mc) { const nm = (A.docsCours || {})[mc[1] + ":" + mc[2]] || mc[2]; const pg = mc[3] && !(mc[3] === "1" && /\.docx?$/i.test(nm)) ? ` p. ${mc[3]}` : "";
-      return mc[1] === "mdoc" ? `<a href="#/mdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📗 ${esc(nm)}${pg}</a>` : `<a href="#/cdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📄 ${esc(nm)}${pg}</a>`; }
+      return mc[1] === "mdoc" ? `<a href="#/mdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📗 ${esc(nm)}${pg}</a>` : `<a href="#/cdoc/${esc(mc[2])}/${esc(mc[3] || 1)}${tx ? "/" + encodeURIComponent(String(tx).replace(/[«»"]/g, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ")) : ""}">📄 ${esc(nm)}${pg}</a>`; }
     let m = /^(msp|ortho|ortho-ch|fp|msp-cas|ortho-cas|ortho-q|ortho-a|ortho-t):([^#§]+)(?:[#§](.*))?$/.exec(r);
     if (!m) return esc(r);
     const [, k, i, a] = m, F = AP().FBYID || {};
@@ -108,7 +108,7 @@
   const FREQ = { classique: "classique", souvent: "souvent", parfois: "parfois", rare: "rare", absent: "absent" };
   function items(list, opt = {}) {
     return `<ul class="atl-ul">${list.map(o => `<li>${opt.plus && o.plus ? "⭐ " : ""}${o.fo ? `<span class="tag atl-fo">${esc(o.fo)}</span> ` : ""}${esc(o.t)}${o.freq && FREQ[o.freq] ? ` ${tag(FREQ[o.freq], "atl-freq atl-" + o.freq)}` : ""}${o.ids && opt.ids ? ` <span class="atl-ids">${o.ids.map(i => { const s = (opt.ids === "f" ? FAC : SYM)[i]; return s ? `<a class="atl-mini" href="#/atlas/${opt.ids === "f" ? "fac" : "sym"}/${encodeURIComponent(i)}">${esc(s.libelle)}</a>` : ""; }).join(" ")}</span>` : ""}
-      <div class="atl-ref">📚 ${refLink(o.r)}${(o.rs || []).map(x => " · " + refLink(x)).join("")}${o.pg ? ` · <a href="#/doc/${esc(o.pg[0])}/${esc(o.pg[1])}">🖼️ diapo p. ${esc(o.pg[1])}</a>` : ""}${o.s ? " · " + srcLine(o.s) : ""}</div></li>`).join("")}</ul>`;
+      <div class="atl-ref">📚 ${refLink(o.r, o.t)}${(o.rs || []).map(x => " · " + refLink(x, o.t)).join("")}${o.pg ? ` · <a href="#/doc/${esc(o.pg[0])}/${esc(o.pg[1])}">🖼️ diapo p. ${esc(o.pg[1])}</a>` : ""}${o.s ? " · " + srcLine(o.s) : ""}</div></li>`).join("")}</ul>`;
   }
   const fold = (title, html, n, open) => html ? `<details class="card fold atl-fold"${open ? " open" : ""}><summary>${title}${n != null ? ` <span class="small">(${n})</span>` : ""}</summary>${html}</details>` : "";
   const pathRow = (p, extra = "") => `<a class="mrow atl-row" href="${pH(p.id)}"><b>${esc(p.nom)}</b> ${p.statut === "mentionnee" ? tag("mentionnée", "atl-ment") : ""}<span class="small"> ${zchips(p)} · ${p.specialites.map(s => SPN[s]).join(", ")} · 📏 ${Math.round(p.taille / 100) / 10} k · 👁 ${revs(p)} · 🧑‍⚕️ ${p.nCas}${extra}</span><span class="go">›</span></a>`;
@@ -174,17 +174,17 @@
       ${kids.length ? `<p>👶 Formes / enfants : ${kids.map(x => `<a href="${pH(x)}">${esc(PB[x].nom)}</a>`).join(" · ")}</p>` : ""}
       ${(p.groupes || []).length ? `<p>🔗 Appartient aussi à : ${p.groupes.map(g => `<a href="#/atlas/arbre/${g}">${esc((FAM[g] || {}).nom || g)}</a>`).join(" · ")}</p>` : ""}`;
     const fiches = (p.fiches || []).map(f => `<a class="mrow" href="${fH(f)}">${f.startsWith("fp:") ? "✨" : f.startsWith("msp:") ? "📗" : "📘"} ${esc(fT(f))}${(p.ancres || {})[f] ? ` <span class="small">› ${p.ancres[f].map(esc).join(", ")}</span>` : ""}<span class="go">›</span></a>`).join("");
-    const tests = (p.tests || []).map(t => `<li>${t.fo ? `<span class="tag atl-fo">${esc(t.fo)}</span> ` : ""}${t.tid ? `<a href="#/t/${t.tid}"><b>${esc(t.nom)}</b></a>` : `<b>${esc(t.nom)}</b>`}${t.res ? " : " + esc(t.res) : ""}<div class="atl-ref">📚 ${refLink(t.r)}</div></li>`).join("");
+    const tests = (p.tests || []).map(t => `<li>${t.fo ? `<span class="tag atl-fo">${esc(t.fo)}</span> ` : ""}${t.tid ? `<a href="#/t/${t.tid}"><b>${esc(t.nom)}</b></a>` : `<b>${esc(t.nom)}</b>`}${t.res ? " : " + esc(t.res) : ""}<div class="atl-ref">📚 ${refLink(t.r, t.nom)}</div></li>`).join("");
     const clus = (p.clusters || []).map(c => clusterCard(CLU[c])).join("");
     const pro = (p.proches || []).map(o => `<li>${o.id ? `<a href="${pH(o.id)}">${esc(o.nom)}</a>` : esc(o.nom)} ${o.lien ? tag(o.lien, "atl-lien") : ""}${o.r ? `<div class="atl-ref">📚 ${refLink(o.r)}</div>` : ""}</li>`).join("");
-    const ment = (p.mentions || []).map(o => `<li>« ${esc(o.x || "…")} »<div class="atl-ref">📚 ${refLink(o.r)}${o.p ? ` · <a href="#/doc/${esc(o.doc)}/${esc(o.p)}">🖼️ diapo p. ${esc(o.p)}</a>` : ""}</div></li>`).join("");
+    const ment = (p.mentions || []).map(o => `<li>« ${esc(o.x || "…")} »<div class="atl-ref">📚 ${refLink(o.r, o.x)}${o.p ? ` · <a href="#/doc/${esc(o.doc)}/${esc(o.p)}">🖼️ diapo p. ${esc(o.p)}</a>` : ""}</div></li>`).join("");
     const rqE = (p.remarques || []).map(i => RQ[i]).filter(isErr), rqI = (p.remarques || []).map(i => RQ[i]).filter(r => r && !isErr(r));
     const rq = rqE.map(r => remCard(r, false)).join("") + (rqI.length ? fold(`📝 Autres remarques (${rqI.length})`, rqI.map(r => remCard(r, false)).join(""), null) : "");
     const cas = (p.casL || []).map(c => `<a class="mrow" href="${casHref(c)}">🧑‍⚕️ ${esc(casTitle(c))}<span class="go">›</span></a>`).join("");
     const other = [...(p.autresRefs || []).map(r => `<li>${refLink(r)}</li>`), ...(p.docs || []).map(k => `<li>${srcLine([k])}</li>`)].join("");
     const crs = {}; for (const k of MG.concat(TF)) for (const o of p[k] || []) for (const r of [o.r, ...(o.rs || [])]) { if (!r || !/^(mdoc|cours):/.test(r)) continue; const d = r.replace(/ p\d+$/, ""); (crs[d] = crs[d] || new Set()).add(r); }
     const coursL = Object.entries(crs).sort((a, b) => b[1].size - a[1].size).map(([d, s]) => `<li>${refLink(d)} <span class="small">· ${[...s].map(x => (/ p(\d+)$/.exec(x) || [])[1]).filter(Boolean).sort((a, b) => a - b).map(n => `<a href="#/${d.startsWith("mdoc:") ? "mdoc" : "cdoc"}/${esc(d.slice(d.indexOf(":") + 1))}/${n}">p. ${n}</a>`).join(", ")}</span></li>`).join("");
-    const casC = (p.casCours || []).map(o => `<li>${esc(o.t)}<div class="atl-ref">📚 ${refLink(o.r)}</div></li>`).join("");
+    const casC = (p.casCours || []).map(o => `<li>${esc(o.t)}<div class="atl-ref">📚 ${refLink(o.r, o.t)}</div></li>`).join("");
     const F = (k, t, o) => p[k] && p[k].length ? fold(t, items(p[k], o), p[k].length) : "";
     const html = `${tabs("p")}<a class="mback" href="#/atlas">‹ Atlas</a><section class="card"><h2>${esc(p.nom)}</h2>
       ${p.synonymes.length ? `<p class="small">Aussi appelé : ${p.synonymes.map(esc).join(" · ")}</p>` : ""}

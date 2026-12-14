@@ -1,1 +1,33 @@
-{"name":"Pathologies (kiné)","short_name":"Pathologies","start_url":"./","display":"standalone","background_color":"#fdf6ee","theme_color":"#fdf6ee","icons":[]}
+{
+ "id": "./",
+ "name": "Pathologies (kiné)",
+ "short_name": "Pathologies",
+ "description": "Pathologies, tests, cours et enfants qui grandissent",
+ "lang": "fr",
+ "start_url": "./#/",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#fdf6ee",
+ "theme_color": "#6b4fd8",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

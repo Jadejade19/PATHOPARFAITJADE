@@ -30,7 +30,20 @@
     return b;
   }
   const docBlock = id => BLK[id] || (BLK[id] = (() => { const d = CPK.d[id]; return part(CB + CPK.b[d[0]], d[1], d[2], new URL("cours/_doc/" + id + "?v=" + CPK.v, location.href).href); })().catch(e => { delete BLK[id]; throw e; }));
+  // fichiers de cours #/cdoc : cc-pack-index.js (window.CCPK) + cc-pack-NN.bin ; nom = "cc/<id>/pNNN.webp" ou "cc/<id>/t.json"
+  let pCC = null;
+  const needCC = () => pCC || (pCC = ld("cc-pack-index.js", () => !!window.CCPK).catch(e => { pCC = null; throw e; }));
+  async function ccBlob(name) {
+    await needCC();
+    const m = /^cc\/(c\d+)\/(?:p(\d+)\.webp|t\.json)$/.exec(name), d = m && CCPK.d[m[1]];
+    const e = d && (m[2] ? d[0][+m[2] - 1] : d[1]);  // [n° de pack, début, taille]
+    if (!e) throw new Error("page absente des packs");
+    return (await part(CCPK.b[e[0]], e[1], e[2], new URL("cc/_p/" + name + "?v=" + CCPK.v, location.href).href)).slice(0, e[2], MIME(name));
+  }
+  window.ccText = id => TXT["cc/" + id] || (TXT["cc/" + id] = ccBlob("cc/" + id + "/t.json").then(b => b.text()).then(JSON.parse).catch(e => { delete TXT["cc/" + id]; throw e; }));
+  window.ccHas = id => needCC().then(() => !!CCPK.d[id], () => false);
   async function blobOf(name) {
+    if (/^cc\//.test(name)) return ccBlob(name);
     if (/^oc-/.test(name)) {
       await needO(); const e = OIMG[name]; if (!e) throw new Error("image inconnue");
       return (await whole("img-" + e[0] + ".bin")).slice(e[1], e[1] + e[2], MIME(name));
@@ -47,7 +60,7 @@
   // document texte (cours/<id>/doc.js rangé dans le .bin) : remplace loadPack("cours/<id>/doc")
   window.pkLoad = p => TXT[p] || (TXT[p] = blobOf(p + ".js").then(b => b.text()).then(t => { (0, eval)(t); }).catch(e => { delete TXT[p]; throw e; }));
   window.pkWants = p => /^cours\/[0-9a-f]+\/doc$/.test(p);
-  const RX = /(<img\b[^>]*?)\ssrc="((?:cours\/[0-9a-f]+\/|oc-)[^"]+)"/g;
+  const RX = /(<img\b[^>]*?)\ssrc="((?:cours\/[0-9a-f]+\/|oc-|cc\/c\d+\/)[^"]+)"/g;
   window.pkFix = html => String(html).replace(RX, (m, a, n) => `${a} data-pk="${n}"`);
   function show(el) {
     const n = el.dataset.pk; if (!n || el.getAttribute("src")) return;
@@ -58,9 +71,9 @@
   window.pkHydrate = (root = document) => root.querySelectorAll("img[data-pk]:not([src])").forEach(el => { if (el.closest("details:not([open])")) return; if (IO) IO.observe(el); else show(el); });
   document.addEventListener("toggle", e => { if (e.target.open) window.pkHydrate(e.target); }, true);
   // filet de sécurité : toute image ajoutée ailleurs (fenêtres, etc.) avec src="cours/…" ou "oc-…"
-  const conv = el => { const s = el.getAttribute("src"); if (s && /^(cours\/[0-9a-f]+\/|oc-)/.test(s)) { el.removeAttribute("src"); el.dataset.pk = s; } };
+  const conv = el => { const s = el.getAttribute("src"); if (s && /^(cours\/[0-9a-f]+\/|oc-|cc\/c\d+\/)/.test(s)) { el.removeAttribute("src"); el.dataset.pk = s; } };
   new MutationObserver(ms => { let any = false; for (const m of ms) for (const n of m.addedNodes) { if (n.nodeType !== 1) continue; if (n.tagName === "IMG") conv(n); else n.querySelectorAll && n.querySelectorAll("img[src]").forEach(conv); any = true; } if (any) window.pkHydrate(); }).observe(document.documentElement, { childList: true, subtree: true });
   const st = document.createElement("style");
-  st.textContent = "img[data-pk]:not([src]){display:block;min-height:140px;width:100%;background:rgba(127,127,127,.12);border-radius:8px}img.pkwait{animation:pkp 1.2s ease-in-out infinite}@keyframes pkp{50%{opacity:.45}}img.pkko{min-height:0;background:none;font-size:.85em;color:#a55}";
+  st.textContent = "img[data-pk]:not([src]){display:block;min-height:140px;width:100%;background:rgba(127,127,127,.12);border-radius:8px}img.pkwait{animation:pkp 1.2s ease-in-out infinite}@keyframes pkp{50%{opacity:.45}}img.pkko{min-height:0;background:none;font-size:.85em;color:#a55}details.cptxt{margin:.3em 0 1em;font-size:.9em}details.cptxt>summary{cursor:pointer;opacity:.75}details.cptxt .mtxt{padding:.5em .2em;line-height:1.45}";
   document.head.appendChild(st);
 })();

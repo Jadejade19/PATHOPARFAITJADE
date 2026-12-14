@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Pathologies">
 <title>Pathologies</title>
 <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#6b4fd8">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -59,5 +60,6 @@
 <script src="cours-c-index.js" onerror="this.remove()"></script>
 <script src="atlas-vues.js" onerror="this.remove()"></script>
 <script src="app.js"></script>
+<script>if ("serviceWorker" in navigator) addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); navigator.serviceWorker.ready.then(() => caches.open("pathologies-v2")).then(c => [...document.scripts].map(s => s.src).filter(Boolean).forEach(u => c.match(u).then(h => h || c.add(u)).catch(() => {}))).catch(() => {}); });</script>
 </body>
 </html>

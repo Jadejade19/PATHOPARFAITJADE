@@ -319,17 +319,36 @@ function viewXTest(k) {
 }
 
 // ---------- Fichiers de cours hors bibliothèque MSP (synthèses, annales, notes…) : texte lisible dans l'appli ----------
-const CCL = {};
+const CCL = {}, CCTP = {}; let CCPKTRY = false;
 const ccLoad = n => CCL[n] || (CCL[n] = new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = `cours-c-${String(n).padStart(2, "0")}.js`; sc.onload = ok; sc.onerror = () => { delete CCL[n]; ko(); }; document.head.appendChild(sc); }));
 function viewCDoc(id, page, hl) {
   const I = (window.CCIDX || {})[id]; if (!I) return `${back("javascript:history.back()", "Retour")}<div class="card">Document introuvable (le fichier cours-c-index.js doit être à côté de index.html).</div>`;
   const path = I[1].split("/"), nom = path[path.length - 1].replace(/\.[a-z]+$/i, ""), ext = (I[1].split(".").pop() || "").toLowerCase();
-  const head = `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📄 ${esc(nom)}</h2><p class="small">📁 ${esc(path.slice(0, -1).join(" › "))} · ${esc(ext.toUpperCase())}${I[2] > 1 ? ` · ${I[2]} ${ext === "pdf" ? "pages" : "diapos"}` : ""}</p><p class="small">Texte extrait de ton fichier de cours (mise en page et images non reprises).</p></section>`;
+  const lab = /^pp[st]x$/.test(ext) ? "Diapo" : "Page";
   const D = (window.CCT || {})[id];
-  if (!D) { ccLoad(I[0]).then(render, () => { (window.CCT = window.CCT || {})[id] = { f: I[1], p: ["⚠ Le fichier cours-c-" + String(I[0]).padStart(2, "0") + ".js est introuvable à côté de l'appli."] }; render(); }); return head + `<div class="card">Chargement du document…</div>`; }
-  if (page && page > 1) setTimeout(() => document.getElementById("cp" + page)?.scrollIntoView(), 150);
-  const lab = ext === "pdf" ? "Page" : "Diapo";
+  if (!D) { ccLoad(I[0]).then(render, () => { (window.CCT = window.CCT || {})[id] = { f: I[1], p: ["⚠ Le fichier cours-c-" + String(I[0]).padStart(2, "0") + ".js est introuvable à côté de l'appli."] }; render(); }); return `${back("javascript:history.back()", "Retour")}<div class="card">Chargement du document…</div>`; }
+  // pages en images (cc-pack-index.js + cc-pack-NN.bin, lus par cours-pack.js)
+  if (window.ccHas && !window.CCPK && !CCPKTRY) { CCPKTRY = true; ccHas(id).finally(render); return `${back("javascript:history.back()", "Retour")}<div class="card">Chargement du document…</div>`; }
+  const PK = window.CCPK && CCPK.d[id];
   let rx = null; if (hl) { const w = String(hl).split(/\s+/).filter(Boolean).map(x => esc(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")); if (w.length) rx = new RegExp(w.join("(?:\\s|<br>)+")); }
+  if (PK) {
+    const n = PK[0].length;
+    let T = D.p;
+    if (PK[1]) { T = CCTP[id]; if (!T) { ccText(id).then(t => { CCTP[id] = t; render(); }, () => { CCTP[id] = D.p; render(); }); return `${back("javascript:history.back()", "Retour")}<div class="card">Chargement du document…</div>`; } }
+    const head = `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📄 ${esc(nom)}</h2><p class="small">📁 ${esc(path.slice(0, -1).join(" › "))} · ${esc(ext.toUpperCase())} · ${n} ${lab.toLowerCase()}${n > 1 ? "s" : ""}</p><p class="small">Sous chaque ${lab.toLowerCase()}, « Texte » ouvre son texte (recherche, passage cité surligné).</p></section>`;
+    const H = T.map(t => esc(t || "").replace(/\n/g, "<br>"));
+    let hp = 0;
+    if (rx) { const order = [...(page && page <= n ? [page - 1] : []), ...H.keys()]; for (const k of order) { const m = k < n ? rx.exec(H[k]) : null; if (m) { hp = k + 1; H[k] = H[k].slice(0, m.index) + `<mark id="cphl">` + m[0] + "</mark>" + H[k].slice(m.index + m[0].length); break; } } }
+    const tgt = hp || (page && page <= n ? +page : 0);
+    // les images au-dessus se chargent et changent la hauteur : on recale la page visée quelques fois
+    if (tgt > 1 || hp) { let moved = false; const stop = () => { moved = true; }; addEventListener("touchstart", stop, { once: true }); addEventListener("wheel", stop, { once: true });
+      [150, 700, 1500, 3000].forEach(t => setTimeout(() => { if (!moved) document.getElementById("cp" + tgt)?.scrollIntoView(); }, t)); }
+    const body = Array.from({ length: n }, (_, i) => `<figure class="mfig" id="cp${i + 1}"><img alt="${lab} ${i + 1}" data-pk="cc/${id}/p${String(i + 1).padStart(3, "0")}.webp"><figcaption>${lab} ${i + 1} / ${n}${tgt === i + 1 ? " 👈" : ""}</figcaption>${H[i] && H[i].replace(/<br>|\s/g, "") ? `<details class="cptxt"${hp === i + 1 ? " open" : ""}><summary>Texte</summary><div class="mtxt">${H[i]}</div></details>` : ""}</figure>`).join("")
+      + (H.length > n ? `<details class="card cptxt"><summary>Texte restant</summary><div class="mtxt">${H.slice(n).join("<br><br>")}</div></details>` : "");
+    return head + (hl ? `<p class="small card">${hp ? `Le passage cité est surligné sous la ${lab.toLowerCase()} ${hp}.` : "Passage non retrouvé tel quel : cherche-le dans les textes des pages."}</p>` : "") + `<section class="card mdoc">${body}</section>`;
+  }
+  const head = `${back("javascript:history.back()", "Retour")}<section class="card"><h2>📄 ${esc(nom)}</h2><p class="small">📁 ${esc(path.slice(0, -1).join(" › "))} · ${esc(ext.toUpperCase())}${I[2] > 1 ? ` · ${I[2]} ${ext === "pdf" ? "pages" : "diapos"}` : ""}</p></section>`;
+  if (page && page > 1) setTimeout(() => document.getElementById("cp" + page)?.scrollIntoView(), 150);
   let done = false;
   const body = D.p.map((t, i) => { let h = esc(t).replace(/\n/g, "<br>"); if (rx && !done && (!page || i + 1 === +page)) { const m = rx.exec(h); if (m) { done = true; h = h.slice(0, m.index) + `<mark id="cphl">` + m[0] + "</mark>" + h.slice(m.index + m[0].length); } }
     return `<section class="card mtxt" id="cp${i + 1}">${D.p.length > 1 ? `<h4>${lab} ${i + 1}${+page === i + 1 ? " 👈" : ""}</h4>` : ""}<div>${h}</div></section>`; }).join("");

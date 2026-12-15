@@ -1,0 +1,29 @@
+﻿APPLI PATHOLOGIES – mode d'emploi (mise à jour du 15/12)
+
+CE DOSSIER EST COMPLET. Tout ce que l'appli utilise est à la racine de ce dossier « appli », et va à la racine
+du dépôt GitHub PATHOPARFAITJADE. N'envoie pas les sous-dossiers kids/, data/ et cours/ : ils ne servent plus.
+
+ENVOYER SUR GITHUB (Add file > Upload files ; 100 fichiers maximum par envoi)
+1) À envoyer dans tous les cas (nouveaux ou modifiés le 15/12) :
+     index.html, app.js, style.css, sw.js, atlas-vues.js, pages-patho.js,
+     desmet-qcm.js (nouveau : 2 120 QCM de l'onglet Priorité),
+     desmet-final.js et les 9 fichiers desmet-img-….js (cours fusionné de Mme Desmet),
+     kine-journal.js et kine-journal-patho.js (nouveaux : lien avec le planning),
+     icon-512.png, icon-maskable-512.png, nunito.woff2, nunito-LICENSE.txt
+2) Les images des cours, si tu ne les as pas déjà envoyées depuis tes applis d'origine :
+     pack-index.js et pack-00.bin … pack-23.bin ; img-index.js et les 12 img-….bin.
+     Les copies abîmées qui étaient ici ont été remplacées le 15/12 par les originaux (vérifiés identiques).
+3) Si ce n'est pas encore fait (14/12) : atlas.js, cours-pack.js, liens.js, enfants-nouvelles-pathos.js,
+     cours-c-index.js, cours-c-00.js … cours-c-07.js, cc-pack-index.js, cc-pack-00.bin … cc-pack-19.bin.
+En cas de doute, envoie tous les fichiers de la racine (156 fichiers, environ 880 Mo), en plusieurs fois.
+Ne fais passer aucun .bin par un outil qui les transforme.
+
+ATTENTION, CONTENU FULLPHYSIO : msp-fullphysio-sport.js contient du contenu Fullphysio. Ne l'envoie pas tant que
+le dépôt est public (dépôt privé avec GitHub Pages : GitHub Pro, gratuit avec GitHub Education).
+
+Après l'envoi, ouvre l'appli deux fois pour voir la nouvelle version.
+L'appli ne marche pas en double-cliquant sur index.html : elle marche une fois en ligne.
+
+INSTALLER L'APPLI SUR TON TÉLÉPHONE (Chrome)
+Ouvre jadejade19.github.io/PATHOPARFAITJADE, menu ⋮ en haut à droite, « Installer l'application ».
+Ce que tu as ouvert une fois reste lisible hors ligne.

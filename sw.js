@@ -1,7 +1,7 @@
 // Service worker : rend l'appli installable et la garde utilisable hors ligne.
 // Chaque fichier ouvert une fois est gardé en cache ; il est remis à jour en arrière-plan quand tu as du réseau.
-const C = "pathologies-v2";
-const BASE = ["./", "index.html", "style.css", "app.js", "manifest.json"];
+const C = "pathologies-v5"; // changer ce nom force la mise à jour de tous les fichiers gardés en cache
+const BASE = ["./", "index.html", "style.css", "kine-journal.js", "app.js", "kine-journal-patho.js", "manifest.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(K => Promise.all(K.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {

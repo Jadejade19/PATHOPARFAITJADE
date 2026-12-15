@@ -69,7 +69,7 @@
 
   // ---------- état ----------
   const K = "appli-patho-atlas";
-  const ST = Object.assign({ zones: [], zmode: "any", zposs: false, zirr: false, nz: "", spec: [], fam: "", statut: "", fac: "", facPlus: false, q: "", tri: "alpha", grp: "", sym: [], symDesc: true, symFacs: [], av: {} }, load(K, {}));
+  const ST = Object.assign({ zones: [], zmode: "any", zposs: false, zirr: false, nz: "", spec: [], fam: "", statut: "", fac: "", facPlus: false, q: "", tri: "imp", grp: "", sym: [], symDesc: true, symFacs: [], av: {} }, load(K, {}));
   ST.sym = (ST.sym || []).filter(i => SYM[i]); ST.symFacs = (ST.symFacs || []).filter(i => FAC[i]); if (ST.fac && !FAC[ST.fac]) ST.fac = ""; if (ST.fam && !FAM[ST.fam]) ST.fam = ""; ST.av = ST.av || {};
   const persist = () => save(K, ST);
   const rerender = () => { persist(); (AP().render || (() => { }))(); };
@@ -89,18 +89,44 @@
       return mc[1] === "mdoc" ? `<a href="#/mdoc/${esc(mc[2])}/${esc(mc[3] || 1)}">📗 ${esc(nm)}${pg}</a>` : `<a href="#/cdoc/${esc(mc[2])}/${esc(mc[3] || 1)}${tx ? "/" + encodeURIComponent(String(tx).replace(/[«»"]/g, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ")) : ""}">📄 ${esc(nm)}${pg}</a>`; }
     let m = /^(msp|ortho|ortho-ch|fp|msp-cas|ortho-cas|ortho-q|ortho-a|ortho-t):([^#§]+)(?:[#§](.*))?$/.exec(r);
     if (!m) return esc(r);
-    const [, k, i, a] = m, F = AP().FBYID || {};
+    let [, k, i, a] = m; const F = AP().FBYID || {};
+    // « hanche-p-boiterieRÉSUMÉ » : ancre collée sans « # »
+    const mx = /^([a-z0-9-]+?)([A-ZÀ-Ý][A-ZÀ-Ý ]+)$/.exec(i); if (mx && !a) { i = mx[1]; a = mx[2]; }
     const id = k === "ortho-ch" ? "orthoch:" + i : k === "ortho-cas" ? "orthocas:" + i : k + ":" + i;
-    if (k === "msp-cas") { for (const p of P) { const c = (p.casL || []).find(x => x[2] === i); if (c) return `<a href="#/cas/${esc(c[1])}/${esc(i)}">cas ${esc(casTitle(c))}</a>`; } return "cas " + esc(i); }
+    if (k === "msp-cas") { for (const p of P) { const c = (p.casL || []).find(x => x[2] === i); if (c) return `<a href="#/cas/${esc(c[1])}/${esc(i)}">cas ${esc(casTitle(c))}</a>`; }
+      for (const q of Object.values(AP().M.PATHOS || {})) { const c = (q.cas || []).find(x => x.id === i); if (c) return `<a href="#/cas/${esc(q.id)}/${esc(i)}">cas ${esc(c.titre)}</a>`; } return "cas " + esc(i); }
     if (F[id]) return `<a href="${fH(id)}">${esc(fT(id))}</a>${a ? ` › ${esc(a)}` : ""}`;
     if (F["fp:" + i]) return `<a href="${fH("fp:" + i)}">✨ ${esc(fT("fp:" + i))}</a>${a ? ` › ${esc(a)}` : ""}`;
     const lab = { "ortho-q": "question d'examen ortho", "ortho-a": "annale ortho", "ortho-t": "technique ortho", msp: "fiche MSP (neuro/respi, non reprise)" }[k] || k;
+    // éléments des applis ortho / MSP sans fiche dans l'appli : ouverts par #/ox/<type>/<id>
+    const AO = AP().O || {}, AM = AP().M || {}, fnd = (L, x) => (L || []).find(y => y.id === x);
+    if (k === "ortho" || k === "ortho-t") { const T = (AP().TESTS) || {}, tk = Object.keys(T).find(x => (T[x].variantes || []).some(v => v.app === "ortho" && v.ref === i)); if (tk) return `<a href="#/t/${esc(tk)}">🧪 ${esc(T[tk].nom)}</a>${a ? " › " + esc(a) : ""}`; }
+    const ox = k === "ortho" ? (fnd(AO.chapitres, i) ? ["ch", fnd(AO.chapitres, i).titre] : fnd(AO.techniques, i) ? ["t", fnd(AO.techniques, i).titre] : null) : k === "ortho-q" ? (fnd(AO.questions, i) ? ["q", fnd(AO.questions, i).q] : null)
+      : k === "ortho-a" ? (fnd(AO.annales, i) ? ["a", fnd(AO.annales, i).q] : null) : k === "ortho-t" ? (fnd(AO.techniques, i) ? ["t", fnd(AO.techniques, i).titre] : null)
+      : k === "ortho-cas" ? (fnd(AO.cas, i) ? ["cas", fnd(AO.cas, i).titre] : null) : k === "msp" ? ((AM.PATHOS || {})[i] ? ["mf", AM.PATHOS[i].court || AM.PATHOS[i].titre] : null) : null;
+    if (ox) return `<a href="#/ox/${ox[0]}/${esc(i)}">${{ ch: "📘", q: "❓", a: "📝", t: "🛠️", cas: "🧑‍⚕️", mf: "📗" }[ox[0]]} ${esc(String(ox[1] || i).replace(/<[^>]+>/g, "").slice(0, 90))}</a>${a ? " › " + esc(a) : ""}`;
+    if (k === "ortho" || k === "msp") { const sm = srcMiss(k + ":" + i); if (/<a /.test(sm)) return sm + (a ? " › " + esc(a) : ""); }
     return `${esc(lab)} ${esc(i)}${a ? " › " + esc(a) : ""}`;
+  }
+  // source absente de la table de l'atlas : on la cherche dans les sources des applis ortho (O.src) et MSP (M.SRC + LIENS.srcDocs)
+  function srcMiss(k) {
+    const m = /^(ortho|msp):(.+)$/.exec(k); if (!m) return esc(k);
+    if (m[1] === "ortho") { const s = ((AP().O || {}).src || {})[m[2]]; if (s) return s.doc ? `<a href="#/doc/${esc(s.doc)}/${esc(s.p || 1)}">📘 ${esc(s.t || k)}</a>` : esc(s.t || k); return esc(k); }
+    const s = ((AP().M || {}).SRC || {})[m[2]], md = (((AP().L || {}).srcDocs || {})[m[2]] || [])[0];
+    if (md) return `<a href="#/mdoc/${esc(md)}">📗 ${esc((s && s.t) || k)}</a>`;
+    return s ? esc(s.t) + (s.f ? ` <span class="atl-f">(${esc(s.f)})</span>` : "") : esc(k);
   }
   function srcLine(keys) {
     if (!keys || !keys.length) return "";
-    return keys.map(k => { const s = A.sources[k]; if (!s) return esc(k); const t = s.t || k;
+    return keys.map(k => { const s = A.sources[k]; if (!s) return srcMiss(k); const t = s.t || k;
       if (s.doc && s.p) return `<a href="#/doc/${esc(s.doc)}/${esc(s.p)}">${esc(t)}</a>`;
+      // document de la bibliothèque MSP (LIENS.srcDocs) ou autre fichier de cours (même nom de fichier)
+      const L = AP().L || {}, md = ((L.srcDocs || {})[k.replace(/^msp:/, "")] || [])[0], so = k.startsWith("ortho:") && ((AP().O || {}).src || {})[k.slice(6)];
+      if (md) return `<a href="#/mdoc/${esc(md)}">📗 ${esc(t)}</a>`;
+      if (so && so.doc) return `<a href="#/doc/${esc(so.doc)}/${esc(so.p || 1)}">📘 ${esc(t)}</a>`;
+      const fn = String(s.f || "").split(/\s*›\s*|\//).pop().toLowerCase(), CI = window.CCIDX || {};
+      const cc = fn && Object.keys(CI).find(c => (CI[c][1] || "").split("/").pop().toLowerCase() === fn);
+      if (cc) return `<a href="#/cdoc/${cc}/1">📄 ${esc(t)}</a>`;
       return esc(t) + (s.f ? ` <span class="atl-f">(${esc(s.f)})</span>` : ""); }).join(" · ");
   }
   const casTitle = c => { try { if (c[0] === "msp") { const p = AP().M.PATHOS[c[1]]; const x = p && p.cas.find(y => y.id === c[2]); return x ? x.titre : c[2]; } return fT(c[1]); } catch { return c[2]; } };
@@ -111,9 +137,28 @@
       <div class="atl-ref">📚 ${refLink(o.r, o.t)}${(o.rs || []).map(x => " · " + refLink(x, o.t)).join("")}${o.pg ? ` · <a href="#/doc/${esc(o.pg[0])}/${esc(o.pg[1])}">🖼️ diapo p. ${esc(o.pg[1])}</a>` : ""}${o.s ? " · " + srcLine(o.s) : ""}</div></li>`).join("")}</ul>`;
   }
   const fold = (title, html, n, open) => html ? `<details class="card fold atl-fold"${open ? " open" : ""}><summary>${title}${n != null ? ` <span class="small">(${n})</span>` : ""}</summary>${html}</details>` : "";
-  const pathRow = (p, extra = "") => `<a class="mrow atl-row" href="${pH(p.id)}"><b>${esc(p.nom)}</b> ${p.statut === "mentionnee" ? tag("mentionnée", "atl-ment") : ""}<span class="small"> ${zchips(p)} · ${p.specialites.map(s => SPN[s]).join(", ")} · 📏 ${Math.round(p.taille / 100) / 10} k · 👁 ${revs(p)} · 🧑‍⚕️ ${p.nCas}${extra}</span><span class="go">›</span></a>`;
+  const pathRow = (p, extra = "") => `<a class="mrow atl-row" href="${pH(p.id)}">${stars(p)} <b>${esc(p.nom)}</b> <span class="small">⏱ ${tmin(p._min)}</span> ${p.statut === "mentionnee" ? tag("mentionnée", "atl-ment") : ""}<span class="small"> ${zchips(p)} · ${p.specialites.map(s => SPN[s]).join(", ")} · 📏 ${Math.round(p.taille / 100) / 10} k · 👁 ${revs(p)} · 🧑‍⚕️ ${p.nCas}${extra}</span><span class="go">›</span></a>`;
   const breadcrumb = ids => ids.map(i => `<a href="#/atlas/arbre/${encodeURIComponent(i)}">${esc((NODE(i) || {}).nom || i)}</a>`).join(" › ");
-  const tabs = cur => `<div class="atl-tabs">${[["", "🗺️ Explorer"], ["sym", "🔎 Symptômes"], ["fac", "🪑 Facteurs"], ["arbre", "🌳 Arbre"], ["clusters", "🧩 Clusters"], ["rem", "⚠️ Remarques"]].map(([k, l]) => `<a class="${cur === k ? "on" : ""}" href="#/atlas${k ? "/" + k : ""}">${l}</a>`).join("")}</div>`;
+  const tabs = cur => `<div class="atl-tabs">${[["", "🗺️ Explorer"], ["prio", "🎯 Priorités"], ["sym", "🔎 Symptômes"], ["fac", "🪑 Facteurs"], ["arbre", "🌳 Arbre"], ["clusters", "🧩 Clusters"], ["rem", "⚠️ Remarques"]].map(([k, l]) => `<a class="${cur === k ? "on" : ""}" href="#/atlas${k ? "/" + k : ""}">${l}</a>`).join("")}</div>`;
+
+  // ---------- importance de chaque pathologie dans tes cours (pour réviser par priorité) ----------
+  // score = quantité d'infos + fiches + cas + fichiers de cours + pages de cours citées + tests ; temps = estimation pour la maîtriser
+  const PPG = window.PPAGES || { p: {}, c: {} };
+  P.forEach(p => { const pg = ((PPG.p || {})[p.id] || []).length + ((PPG.c || {})[p.id] || []).length;
+    p._sc = p.taille / 1000 + 4 * (p.nFiches || 0) + 1.5 * (p.nCas || 0) + 1.5 * (p.nCours || 0) + 0.15 * pg + 0.5 * (p.tests || []).length + (p.statut === "mentionnee" ? 0 : 3);
+    p._min = Math.min(120, Math.max(5, Math.round((5 + p.taille / 1500 + 2 * (p.nFiches || 0) + 0.5 * (p.nCas || 0)) / 5) * 5)); });
+  P.slice().sort((a, b) => b._sc - a._sc).forEach((p, i) => { const r = i / P.length; p._imp = r < 0.05 ? 5 : r < 0.2 ? 4 : r < 0.4 ? 3 : r < 0.7 ? 2 : 1; });
+  const IMPL = ["", "peu présente", "secondaire", "importante", "très importante", "incontournable"];
+  const stars = p => `<span class="atl-imp" title="Importance dans tes cours : ${IMPL[p._imp]}">${"★".repeat(p._imp)}${"☆".repeat(5 - p._imp)}</span>`;
+  const tmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? String(m % 60).padStart(2, "0") : ""}` : `${m} min`;
+  function viewPrio() {
+    const G = [5, 4, 3, 2, 1].map(l => [l, P.filter(p => p._imp === l).sort((a, b) => b._sc - a._sc)]);
+    const T = {}; for (const p of P) for (const t of p.tests || []) { if (!t.nom) continue; const k = t.tid || norm(t.nom).replace(/\s*\(.*?\)\s*/g, " ").trim(); const o = T[k] = T[k] || { nom: t.nom, tid: t.tid, n: 0, ps: [] }; if (!o.ps.includes(p.id)) { o.n++; o.ps.push(p.id); } }
+    const TL = Object.values(T).filter(t => t.n >= 2).sort((a, b) => b.n - a.n || norm(a.nom).localeCompare(norm(b.nom)));
+    return `${tabs("prio")}<section class="card"><h2>🎯 Réviser par priorité</h2><p class="small">Les pathologies sont classées selon la place qu'elles prennent dans tes cours : quantité d'infos, nombre de fiches, de cas cliniques, de fichiers de cours et de pages qui en parlent, tests cités. Celles qui reviennent le plus sont les plus susceptibles d'être interrogées. Le temps est une estimation pour la maîtriser (de 5 min à 2 h).</p></section>
+      ${G.map(([l, L]) => fold(`${"★".repeat(l)}${"☆".repeat(5 - l)} ${IMPL[l]} : ${L.length} pathologies · ⏱ ${tmin(L.reduce((a, p) => a + p._min, 0))} au total`, L.map(p => pathRow(p)).join(""), null, l >= 4)).join("")}
+      ${fold(`🧪 Tests les plus cités (${TL.length} tests cités pour au moins 2 pathologies)`, `<p class="small">Nombre de pathologies de l'atlas pour lesquelles tes cours citent le test.</p>${TL.slice(0, 150).map(t => `<a class="mrow" href="${t.tid ? "#/t/" + esc(t.tid) : pH(t.ps[0])}"><b>${esc(t.nom)}</b> <span class="small">· ${t.n} pathologies : ${t.ps.slice(0, 4).map(i => esc(PB[i].nom)).join(", ")}${t.n > 4 ? "…" : ""}</span><span class="go">›</span></a>`).join("")}`, null, true)}`;
+  }
 
   // ---------- filtre de l'explorateur ----------
   function filtered() {
@@ -126,7 +171,7 @@
     if (ST.statut === "fiche") L = L.filter(p => p.statut !== "mentionnee"); else if (ST.statut === "ment") L = L.filter(p => p.statut === "mentionnee");
     if (ST.fac) { const D = desc(ST.fac, FKIDS); L = L.filter(p => Object.entries(p._f).some(([i, v]) => D.has(i) && (!ST.facPlus || v.plus))); }
     if (ST.q) { const w = norm(ST.q).split(/\s+/).filter(Boolean); L = L.filter(p => w.every(x => p._n.includes(x))); }
-    const S = { alpha: (a, b) => norm(a.nom).localeCompare(norm(b.nom)), taille: (a, b) => b.taille - a.taille, revs: (a, b) => revs(b) - revs(a), cas: (a, b) => b.nCas - a.nCas, fiches: (a, b) => b.nFiches - a.nFiches, cours: (a, b) => (b.nCours || 0) - (a.nCours || 0), zones: (a, b) => zl(b).length - zl(a).length, peu: (a, b) => revs(a) - revs(b) }[ST.tri];
+    const S = { imp: (a, b) => b._sc - a._sc, alpha: (a, b) => norm(a.nom).localeCompare(norm(b.nom)), taille: (a, b) => b.taille - a.taille, revs: (a, b) => revs(b) - revs(a), cas: (a, b) => b.nCas - a.nCas, fiches: (a, b) => b.nFiches - a.nFiches, cours: (a, b) => (b.nCours || 0) - (a.nCours || 0), zones: (a, b) => zl(b).length - zl(a).length, peu: (a, b) => revs(a) - revs(b) }[ST.tri];
     return L.sort(S || undefined);
   }
   const famOptions = () => { const out = []; const walk = (id, d) => { const f = FAM[id]; out.push(`<option value="${f.id}" ${ST.fam === f.id ? "selected" : ""}>${"  ".repeat(d)}${d ? "└ " : ""}${esc(f.nom)}</option>`); for (const k of KIDS[id] || []) if (FAM[k]) walk(k, d + 1); }; A.familles.filter(f => !f.parent_id).forEach(f => walk(f.id, 0)); return out.join(""); };
@@ -155,7 +200,7 @@
       <div class="atl-line">Facteur : <select data-atls="fac"><option value="">Aucun</option>${facOptions()}</select>
         <label><input type="checkbox" data-atlc="facPlus" ${ST.facPlus ? "checked" : ""}> seulement « le plus douloureux / surtout »</label></div>
       <div class="atl-line">Contenu : ${sel("statut", [["", "toutes"], ["fiche", "avec fiche, chapitre ou section"], ["ment", "seulement mentionnées"]])}
-        Tri : ${sel("tri", [["alpha", "alphabétique"], ["taille", "quantité d'infos"], ["revs", "les plus revues"], ["peu", "les moins revues"], ["cas", "nombre de cas cliniques"], ["fiches", "nombre de fiches"], ["cours", "nombre de fichiers de cours"], ["zones", "nombre de zones"]])}
+        Tri : ${sel("tri", [["imp", "importance dans tes cours"], ["alpha", "alphabétique"], ["taille", "quantité d'infos"], ["revs", "les plus revues"], ["peu", "les moins revues"], ["cas", "nombre de cas cliniques"], ["fiches", "nombre de fiches"], ["cours", "nombre de fichiers de cours"], ["zones", "nombre de zones"]])}
         Regrouper : ${sel("grp", [["", "non"], ["zone", "par zone"], ["spec", "par spécialité"], ["fam", "par grande famille"]])}</div>
       <div class="actions"><button class="sm" data-atl="reset">Effacer les filtres</button></div>
       <p class="small">Légende des zones : sans signe = siège de la lésion · ~ = peut aussi toucher cette zone · ↯ = douleur irradiée. 📏 quantité d'infos (milliers de caractères) · 👁 nombre de fois revue (fiches + atlas) · 🧑‍⚕️ cas cliniques liés.</p></section>
@@ -189,6 +234,7 @@
     const html = `${tabs("p")}<a class="mback" href="#/atlas">‹ Atlas</a><section class="card"><h2>${esc(p.nom)}</h2>
       ${p.synonymes.length ? `<p class="small">Aussi appelé : ${p.synonymes.map(esc).join(" · ")}</p>` : ""}
       <p>${zchips(p)}</p><p>${p.specialites.map(s => tag(SPN[s])).join(" ")} ${p.statut === "mentionnee" ? tag("seulement mentionnée dans tes cours", "atl-ment") : ""}</p>
+      <p>${stars(p)} <b>${IMPL[p._imp]}</b> dans tes cours · ⏱ environ ${tmin(p._min)} pour la maîtriser · <a href="#/atlas/prio">🎯 priorités</a></p>
       <p class="small">📏 ${p.taille} caractères d'infos · ⚠️ ${rqE.length} erreur(s)/contradiction(s) · 📝 ${rqI.length} autre(s) remarque(s) · 👁 revue ${revs(p)} fois · 🧑‍⚕️ ${p.nCas} cas · 📄 ${p.nFiches} fiche(s) · 📗 ${p.nCours || 0} fichier(s) de cours</p>
       ${famHtml}</section>
       ${fold("📄 Fiches où elle est traitée", fiches, (p.fiches || []).length, true)}
@@ -381,6 +427,7 @@
       if (k === "arbre") return viewArbre(id);
       if (k === "clusters") return { title: "Clusters et algorithmes", html: viewClusters() };
       if (k === "rem") return { title: "Remarques", html: viewRem(id) };
+      if (k === "prio") return { title: "Réviser par priorité", html: viewPrio() };
       return { title: "Atlas", html: viewExplore() };
     }
   };

@@ -206,3 +206,8 @@ table.mt{border-collapse:collapse;width:100%}table.mt th,table.mt td{border:1px 
 .kbar span{display:block;height:100%;background:linear-gradient(90deg,#7c6cf0,#3cc48a)}
 .revbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .revbox button.on{background:#3cc48a;color:#fff;border-color:#3cc48a}
+
+/* 15/12 : parcourir les pages de cours (précédente / suivante) */
+.pgnav{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:10px;background:var(--card,#fff);border:1.5px solid var(--accent);border-radius:999px;padding:4px 8px;box-shadow:0 4px 14px rgba(0,0,0,.18)}.pgnav button{padding:4px 16px;font-size:1.3rem;border-radius:999px}.pgnav span{font-weight:800;font-size:.85rem;min-width:4.5em;text-align:center}.vnav{align-items:center;justify-content:space-between}.btn.off{opacity:.35;pointer-events:none}.vimg img{width:100%;height:auto;display:block;border-radius:8px;background:#fff}.mdoc{padding-bottom:60px}
+.atl-imp{color:var(--gold);letter-spacing:-1px;white-space:nowrap}.mfig.syn{border-left:4px solid var(--accent)}.mfig.old{opacity:.95;border-left:4px solid var(--orange)}
+.pqbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--todo);margin:8px 0 2px}.pqbar i{display:block;height:100%}.pqbar i.ok{background:var(--ok)}.pqbar i.ko{background:var(--ko)}.pqfb{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}.pqfb .mfig{margin:8px 0}
